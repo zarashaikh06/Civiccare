@@ -1345,6 +1345,8 @@ async function loadCitizenDashboard() {
    VIEW 2: ADMIN DASHBOARD (ADMIN-ONLY ACCESS)
 ========================================================= */
 
+let currentAdminComplaints = [];
+
 async function loadAdminDashboard() {
     let complaints = [];
 
@@ -1359,6 +1361,7 @@ async function loadAdminDashboard() {
             const data = await res.json();
             if (data.success) {
                 complaints = data.complaints || [];
+                currentAdminComplaints = complaints;
                 updateAdminStats(data.stats);
                 renderAdminTable(complaints);
                 return;
@@ -1381,6 +1384,8 @@ async function loadAdminDashboard() {
         const q = adminSearchQuery.toLowerCase();
         filtered = filtered.filter(c => c.complaint_number.toLowerCase().includes(q) || (c.description && c.description.toLowerCase().includes(q)));
     }
+
+    currentAdminComplaints = filtered;
 
     const stats = {
         total: local.length,
@@ -1495,15 +1500,44 @@ function renderAdminTable(list) {
         if (status === "submitted" || !c.assigned_worker_name) {
             actionBtn = `
                 <button type="button" class="btn-action btn-action-approve" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
-                    ✅ Approve & Assign Worker
+                    👷 Assign Worker
                 </button>
             `;
         } else if (status === "assigned") {
-            actionBtn = `<span style="color:#4f46e5; font-weight:800; font-size:12px;">Assigned to ${escapeHTML(c.assigned_worker_name)}</span>`;
+            actionBtn = `
+                <div style="display:flex; flex-direction:column; gap:5px; width:100%;">
+                    <button type="button" class="btn-action btn-action-progress" style="width:100%; justify-content:center;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'in_progress')">
+                        🛠️ Set In Progress
+                    </button>
+                    <button type="button" class="btn-action btn-action-resolve" style="width:100%; justify-content:center;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'resolved')">
+                        ✅ Mark Resolved
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" style="width:100%; justify-content:center; font-size:10.5px; padding:4px 6px;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
+                        🔄 Reassign Worker
+                    </button>
+                </div>
+            `;
         } else if (status === "in_progress") {
-            actionBtn = `<span style="color:#d97706; font-weight:800; font-size:12px;">Worker in progress 🔧</span>`;
+            actionBtn = `
+                <div style="display:flex; flex-direction:column; gap:5px; width:100%;">
+                    <span style="color:#d97706; font-weight:800; font-size:11px; text-align:center;">Worker In Progress 🔧</span>
+                    <button type="button" class="btn-action btn-action-resolve" style="width:100%; justify-content:center;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'resolved')">
+                        ✅ Mark Resolved
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" style="width:100%; justify-content:center; font-size:10.5px; padding:4px 6px;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
+                        🔄 Reassign Worker
+                    </button>
+                </div>
+            `;
         } else {
-            actionBtn = `<span style="color:#16a34a; font-weight:800; font-size:12px;">Resolved ✓</span>`;
+            actionBtn = `
+                <div style="display:flex; flex-direction:column; gap:5px; width:100%;">
+                    <span style="color:#16a34a; font-weight:800; font-size:11.5px; text-align:center;">Resolved ✓</span>
+                    <button type="button" class="btn-action btn-secondary" style="width:100%; justify-content:center; font-size:10.5px; padding:4px 6px;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'in_progress')">
+                        ↩️ Reopen / In Progress
+                    </button>
+                </div>
+            `;
         }
 
         return `
@@ -1586,8 +1620,11 @@ async function openAssignWorkerModal(complaintNum) {
     if (!modal) return;
 
     // Find complaint
-    let list = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
-    let comp = list.find(c => c.complaint_number === complaintNum);
+    let comp = currentAdminComplaints.find(c => c.complaint_number === complaintNum);
+    if (!comp) {
+        let list = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+        comp = list.find(c => c.complaint_number === complaintNum);
+    }
 
     if (numSpan) numSpan.textContent = complaintNum;
     if (citySpan) citySpan.textContent = comp?.city || comp?.municipality_name || "Barshi";
@@ -1667,9 +1704,23 @@ async function executeWorkerAssignment() {
         // Fallback
     }
 
+    // Update in currentAdminComplaints
+    const cached = currentAdminComplaints.find(c => c.complaint_number === compNum);
+    if (cached) {
+        cached.status = "assigned";
+        cached.admin_approved = true;
+        cached.assigned_worker_name = workerName;
+        cached.assigned_worker_phone = workerPhone;
+        cached.admin_notes = note;
+    }
+
     // Update Local Storage
     const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
-    const comp = local.find(c => c.complaint_number === compNum);
+    let comp = local.find(c => c.complaint_number === compNum);
+    if (!comp && cached) {
+        comp = { ...cached };
+        local.unshift(comp);
+    }
     if (comp) {
         comp.status = "assigned";
         comp.admin_approved = true;
@@ -1703,6 +1754,58 @@ async function executeWorkerAssignment() {
     }
 
     showToast(`Approved! Complaint ${compNum} assigned to ${workerName}. Worker notified! 🔔`, "success");
+    loadAdminDashboard();
+    fetchNotifications();
+}
+
+async function adminSetStatus(compNum, newStatus) {
+    const note = `Status updated to ${newStatus.replace("_", " ")} by Municipal Administrator.`;
+    try {
+        await fetch(`${API}/admin/complaints/${encodeURIComponent(compNum)}/status`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: newStatus, note: note })
+        });
+    } catch {
+        // Fallback
+    }
+
+    // Update in currentAdminComplaints
+    const cached = currentAdminComplaints.find(c => c.complaint_number === compNum);
+    if (cached) {
+        cached.status = newStatus;
+        if (newStatus === "submitted") {
+            cached.assigned_worker_name = null;
+            cached.assigned_worker_phone = null;
+            cached.admin_approved = false;
+        } else {
+            cached.admin_approved = true;
+        }
+    }
+
+    // Update Local Storage
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number === compNum);
+    if (comp) {
+        comp.status = newStatus;
+        if (newStatus === "submitted") {
+            comp.assigned_worker_name = null;
+            comp.assigned_worker_phone = null;
+            comp.admin_approved = false;
+        } else {
+            comp.admin_approved = true;
+        }
+        comp.history = comp.history || [];
+        comp.history.push({
+            status: newStatus,
+            changed_by: "Nagar Palika Admin",
+            comment: note,
+            time: new Date().toISOString()
+        });
+        localStorage.setItem("civiccare_complaints", JSON.stringify(local));
+    }
+
+    showToast(`Complaint ${compNum}: Status updated to ${newStatus.replace("_", " ").toUpperCase()}!`, "success");
     loadAdminDashboard();
     fetchNotifications();
 }
@@ -1772,16 +1875,28 @@ async function loadWorkerDashboard() {
             <div class="worker-task-actions">
                 ${t.status === "assigned" ? `
                     <button type="button" class="btn-worker-start" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'in_progress')">
-                        🛠️ Start Work
+                        🛠️ Start Work (In Progress)
                     </button>
-                ` : ""}
-                ${t.status !== "resolved" ? `
                     <button type="button" class="btn-worker-done" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'resolved')">
                         ✅ Mark Resolved
                     </button>
-                ` : `
-                    <span style="color:#16a34a; font-weight:900; text-align:center; width:100%;">Completed on-site ✓</span>
-                `}
+                ` : ""}
+                ${t.status === "in_progress" ? `
+                    <div style="width:100%;">
+                        <div style="background:#fffbeb; border:1px solid #fde68a; padding:8px 10px; border-radius:8px; margin-bottom:8px; font-size:12px; color:#92400e;">
+                            ⏳ <strong>Work in Progress:</strong> On-site repairs active. When finished, mark resolved below.
+                        </div>
+                        <button type="button" class="btn-worker-done" style="width:100%;" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'resolved')">
+                            ✅ Mark Resolved (Work Completed)
+                        </button>
+                    </div>
+                ` : ""}
+                ${t.status === "resolved" ? `
+                    <div style="width:100%; text-align:center;">
+                        <span style="color:#16a34a; font-weight:900; display:block; font-size:14px;">🎉 Resolved on-site ✓</span>
+                        <small style="color:#64748b;">Issue verified and completed.</small>
+                    </div>
+                ` : ""}
             </div>
         </div>
     `).join("");
@@ -1811,6 +1926,12 @@ async function updateWorkerJobStatus(compNum, newStatus) {
         }
     } catch {
         // Fallback
+    }
+
+    // Update in currentAdminComplaints
+    const cached = currentAdminComplaints.find(c => c.complaint_number === compNum);
+    if (cached) {
+        cached.status = newStatus;
     }
 
     // Update Local Storage
@@ -1965,45 +2086,34 @@ function switchLoginRole(role) {
     const activeTab = document.getElementById(role === "admin" ? "tabRoleAdmin" : role === "worker" ? "tabRoleWorker" : "tabRoleCitizen");
     activeTab?.classList.add("active");
 
-    const adminAction = document.getElementById("quickAdminAction");
-    const workerAction = document.getElementById("quickWorkerAction");
-    const citizenAction = document.getElementById("quickCitizenAction");
-    const secKeyGroup = document.getElementById("adminSecurityKeyGroup");
-    const secKeyInput = document.getElementById("loginSecurityKey");
     const phoneInput = document.getElementById("loginPhone");
     const passInput = document.getElementById("loginPassword");
+    const phoneLabel = document.getElementById("loginPhoneLabel");
+    const passLabel = document.getElementById("loginPasswordLabel");
+    const autoNote = document.getElementById("citizenAutoNote");
 
-    adminAction?.classList.add("hidden");
-    workerAction?.classList.add("hidden");
-    citizenAction?.classList.add("hidden");
+    // Do NOT pre-fill demo values! Keep inputs clean and secure.
+    if (phoneInput) phoneInput.value = "";
+    if (passInput) passInput.value = "";
 
     if (role === "admin") {
-        adminAction?.classList.remove("hidden");
-        secKeyGroup?.classList.remove("hidden");
-        if (secKeyInput) {
-            secKeyInput.required = true;
-            if (!secKeyInput.value) secKeyInput.value = "MAHA-2026";
-        }
-        if (phoneInput && !phoneInput.value) phoneInput.value = "9876543210";
-        if (passInput && !passInput.value) passInput.value = "admin123";
+        if (phoneLabel) phoneLabel.textContent = "Admin Mobile Number";
+        if (phoneInput) phoneInput.placeholder = "Enter authorized Admin mobile (883088... / 818009...)";
+        if (passLabel) passLabel.textContent = "Admin Password";
+        if (passInput) passInput.placeholder = "Enter Admin password";
+        if (autoNote) autoNote.style.display = "none";
     } else if (role === "worker") {
-        workerAction?.classList.remove("hidden");
-        secKeyGroup?.classList.add("hidden");
-        if (secKeyInput) {
-            secKeyInput.required = false;
-            secKeyInput.value = "";
-        }
-        if (phoneInput && !phoneInput.value) phoneInput.value = "9811111111";
-        if (passInput && !passInput.value) passInput.value = "worker123";
+        if (phoneLabel) phoneLabel.textContent = "Worker Mobile Number";
+        if (phoneInput) phoneInput.placeholder = "Enter authorized Worker mobile (883088... / 818009...)";
+        if (passLabel) passLabel.textContent = "Worker Password";
+        if (passInput) passInput.placeholder = "Enter Worker password";
+        if (autoNote) autoNote.style.display = "none";
     } else {
-        citizenAction?.classList.remove("hidden");
-        secKeyGroup?.classList.add("hidden");
-        if (secKeyInput) {
-            secKeyInput.required = false;
-            secKeyInput.value = "";
-        }
-        if (phoneInput && !phoneInput.value) phoneInput.value = "9123456780";
-        if (passInput && !passInput.value) passInput.value = "citizen123";
+        if (phoneLabel) phoneLabel.textContent = "Mobile number";
+        if (phoneInput) phoneInput.placeholder = "Enter your 10-digit mobile number";
+        if (passLabel) passLabel.textContent = "Password";
+        if (passInput) passInput.placeholder = "Enter password";
+        if (autoNote) autoNote.style.display = "block";
     }
 }
 
@@ -2013,41 +2123,8 @@ function openLoginWithRole(role) {
 }
 
 function quickLoginRole(role) {
-    if (role === "admin") {
-        currentUser = {
-            id: "admin-default-id",
-            name: "Nagar Palika Administrator",
-            phone: "9876543210",
-            email: "admin@civiccare.gov",
-            role: "admin",
-            security_key_verified: true
-        };
-    } else if (role === "worker") {
-        currentUser = {
-            id: "worker-1",
-            name: "Ramesh Pawar",
-            phone: "9811111111",
-            role: "worker",
-            domain: "Sanitation & Solid Waste Department"
-        };
-    } else {
-        currentUser = {
-            id: "citizen-demo-id",
-            name: "Rajesh Sharma",
-            phone: "9123456780",
-            role: "citizen"
-        };
-    }
-
-    localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
-    localStorage.setItem("civiccare_token", `demo-token-${role}`);
-
-    closeLogin();
-    restoreLogin();
-    document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
-
-    showToast(`Logged in as ${currentUser.role === 'admin' ? '👑 Admin (Officer Verified)' : currentUser.role === 'worker' ? '👷 Worker' : '👤 Citizen'}!`, "success");
-    fetchNotifications();
+    // Demo quick login disabled for security
+    switchLoginRole(role);
 }
 
 function initializeLogin() {
@@ -2058,27 +2135,36 @@ function initializeLogin() {
         e.preventDefault();
 
         const phone = document.getElementById("loginPhone")?.value.trim();
-        const password = document.getElementById("loginPassword")?.value;
-        const securityKey = document.getElementById("loginSecurityKey")?.value.trim();
+        const password = document.getElementById("loginPassword")?.value.trim();
         const activeTab = document.querySelector(".role-tab.active");
-        const isTryingAdmin = (activeTab && activeTab.id === "tabRoleAdmin") || phone === "9876543210" || phone?.toLowerCase() === "admin";
+        const selectedRole = activeTab?.id === "tabRoleAdmin" ? "admin" : (activeTab?.id === "tabRoleWorker" ? "worker" : "citizen");
+        const authorizedStaffPhones = ["8830887477", "8180092660"];
 
         if (!phone || !password) {
             showToast("Please provide phone and password.", "error");
             return;
         }
 
-        if (isTryingAdmin && (!securityKey || securityKey.toUpperCase() !== "MAHA-2026")) {
-            showToast("Access Denied: Municipal Officer Security Key (MAHA-2026) is strictly required for Admin login.", "error");
-            document.getElementById("loginSecurityKey")?.focus();
-            return;
+        // Strict Client-Side Gatekeeper for Admin & Worker
+        if (selectedRole === "admin" || selectedRole === "worker") {
+            if (!authorizedStaffPhones.includes(phone)) {
+                showToast("Access Denied: Only authorized municipal numbers (8830887477 / 8180092660) can log in as Admin/Worker.", "error");
+                document.getElementById("loginPhone")?.focus();
+                return;
+            }
+
+            if (password !== "civiccarezara") {
+                showToast("Access Denied: Incorrect Admin/Worker password.", "error");
+                document.getElementById("loginPassword")?.focus();
+                return;
+            }
         }
 
         try {
             const res = await fetch(`${API}/auth/login`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ phone, password, security_key: securityKey })
+                body: JSON.stringify({ phone, password, role: selectedRole })
             });
 
             const data = await res.json().catch(() => null);
@@ -2090,7 +2176,7 @@ function initializeLogin() {
                 closeLogin();
                 restoreLogin();
                 document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
-                showToast(`Welcome back, ${currentUser.name}! 👋`, "success");
+                showToast(data.message || `Welcome, ${currentUser.name}! 👋`, "success");
                 fetchNotifications();
                 return;
             } else if (!res.ok) {
@@ -2101,34 +2187,35 @@ function initializeLogin() {
             // Network failure fallback ONLY if backend is completely unreachable
         }
 
-        // Strict Offline Fallback (only reached if fetch throws network error)
-        let role = "citizen";
-        let domain = null;
-        let name = `User (${phone})`;
-
-        if (phone === "9876543210" || phone.toLowerCase() === "admin") {
-            if (!securityKey || securityKey.toUpperCase() !== "MAHA-2026") {
-                showToast("Access Denied: Officer Authorization Key (MAHA-2026) required for Admin access.", "error");
+        // Strict Offline Fallback
+        if (selectedRole === "admin" || selectedRole === "worker") {
+            if (authorizedStaffPhones.includes(phone) && password === "civiccarezara") {
+                const staffName = selectedRole === "admin" ? "Zarafatema Shaikh (Administrator)" : "Zarafatema Shaikh (Field Officer)";
+                currentUser = {
+                    phone,
+                    name: staffName,
+                    role: selectedRole,
+                    domain: selectedRole === "worker" ? "Road Infrastructure & Field Supervision" : null
+                };
+            } else {
+                showToast("Access Denied: Unauthorized municipal credentials.", "error");
                 return;
             }
-            role = "admin";
-            name = "Nagar Palika Administrator";
-        } else if (phone === "9811111111") {
-            role = "worker";
-            name = "Ramesh Pawar";
-            domain = "Sanitation & Solid Waste Department";
-        } else if (phone === "9822222222") {
-            role = "worker";
-            name = "Suresh Patil";
-            domain = "Road Infrastructure & Maintenance";
+        } else {
+            // Citizen login (open to all: friends, family, public)
+            currentUser = {
+                phone,
+                name: `Citizen (${phone.slice(-4)})`,
+                role: "citizen",
+                domain: null
+            };
         }
 
-        currentUser = { phone, name, role, domain };
         localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
         closeLogin();
         restoreLogin();
         document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
-        showToast(`Logged in as ${role.toUpperCase()}! 👋`, "success");
+        showToast(`Logged in as ${currentUser.role.toUpperCase()}! 👋`, "success");
         fetchNotifications();
     });
 }
@@ -2143,29 +2230,21 @@ function initializeRegister() {
         const name = document.getElementById("registerName")?.value.trim();
         const phone = document.getElementById("registerPhone")?.value.trim();
         const email = document.getElementById("registerEmail")?.value.trim();
-        const role = document.getElementById("registerRole")?.value || "citizen";
-        const domain = document.getElementById("registerDomain")?.value;
-        const password = document.getElementById("registerPassword")?.value;
-        const securityKey = document.getElementById("registerSecurityKey")?.value.trim();
+        const role = "citizen"; // Strictly citizen for public registration
+        const password = document.getElementById("registerPassword")?.value.trim();
 
         if (!name || !phone || !password) {
             showToast("Please fill all required fields.", "error");
             return;
         }
 
-        if (role === "admin" && (!securityKey || securityKey.toUpperCase() !== "MAHA-2026")) {
-            showToast("Access Denied: Creating an Admin account strictly requires the official Municipal Officer Security Key (MAHA-2026).", "error");
-            document.getElementById("registerSecurityKey")?.focus();
-            return;
-        }
-
-        currentUser = { name, phone, email, role, domain };
+        currentUser = { name, phone, email, role, domain: null };
 
         try {
             const res = await fetch(`${API}/auth/register`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name, phone, email, role, domain, password, security_key: securityKey })
+                body: JSON.stringify({ name, phone, email, role, password })
             });
             const data = await res.json().catch(() => null);
 
@@ -2174,7 +2253,7 @@ function initializeRegister() {
                 localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
                 closeRegister();
                 restoreLogin();
-                showToast(`Account registered as ${role.toUpperCase()}! 🎉`, "success");
+                showToast(`Welcome, ${name}! Your Citizen account is ready. 🎉`, "success");
                 fetchNotifications();
                 return;
             } else if (!res.ok) {
@@ -2188,7 +2267,7 @@ function initializeRegister() {
         localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
         closeRegister();
         restoreLogin();
-        showToast(`Account registered as ${role.toUpperCase()}! 🎉`, "success");
+        showToast(`Welcome, ${name}! Your Citizen account is ready. 🎉`, "success");
         fetchNotifications();
     });
 }
@@ -2245,6 +2324,17 @@ function restoreLogin() {
                 : currentUser.role === "worker"
                 ? `👷 ${currentUser.name.split(" ")[0]}`
                 : `👤 ${currentUser.name.split(" ")[0]}`;
+        }
+
+        if (currentUser.phone) {
+            const citizenPhoneEl = document.getElementById("citizenPhoneInput");
+            if (citizenPhoneEl) {
+                citizenPhoneEl.value = currentUser.phone;
+            }
+            const citizenNameEl = document.getElementById("citizenNameInput");
+            if (citizenNameEl && currentUser.name && !currentUser.name.includes("Guest")) {
+                citizenNameEl.value = currentUser.name;
+            }
         }
     } catch {
         currentUser = { role: "citizen", name: "Guest", phone: null };

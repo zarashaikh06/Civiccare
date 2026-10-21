@@ -1091,61 +1091,28 @@
             <button type="button" class="role-tab" id="tabRoleWorker" onclick="switchLoginRole('worker')">👷 Worker</button>
         </div>
 
-        <!-- 1-CLICK QUICK DEMO BUTTONS -->
-        <div class="quick-admin-box" id="quickDemoBox">
-            <div id="quickAdminAction" class="hidden">
-                <button type="button" class="btn-quick-admin" onclick="quickLoginRole('admin')">
-                    ⚡ 1-Click Demo Admin Login
-                </button>
-                <small>Demo Admin: Phone <strong>9876543210</strong> • Pass <strong>admin123</strong> • Key <strong>MAHA-2026</strong></small>
-            </div>
-
-            <div id="quickWorkerAction" class="hidden">
-                <button type="button" class="btn-quick-worker" onclick="quickLoginRole('worker')">
-                    ⚡ 1-Click Demo Worker Login
-                </button>
-                <small>Demo Worker: Phone <strong>9811111111</strong> • Pass <strong>worker123</strong></small>
-            </div>
-
-            <div id="quickCitizenAction">
-                <button type="button" class="btn-quick-citizen" onclick="quickLoginRole('citizen')">
-                    ⚡ 1-Click Demo Citizen Login
-                </button>
-                <small>Demo Citizen: Phone <strong>9123456780</strong> • Pass <strong>citizen123</strong></small>
-            </div>
-        </div>
-
         <form id="loginForm">
 
-            <label for="loginPhone">Mobile number</label>
+            <label for="loginPhone" id="loginPhoneLabel">Mobile number</label>
             <input
                 type="tel"
                 id="loginPhone"
                 placeholder="Enter 10-digit mobile number"
                 required>
 
-            <label for="loginPassword">Password</label>
+            <label for="loginPassword" id="loginPasswordLabel">Password</label>
             <input
                 type="password"
                 id="loginPassword"
                 placeholder="Enter password"
                 required>
 
-            <!-- Admin Security Key Group -->
-            <div id="adminSecurityKeyGroup" class="admin-security-key-box hidden">
-                <label for="loginSecurityKey" style="display:flex; align-items:center; gap:6px; color:#b45309; font-weight:800; font-size:13px; margin-bottom:4px;">
-                    🛡️ Municipal Officer Security Key
-                    <span style="font-size:11px; color:#92400e; font-weight:normal;">(Required for Admin)</span>
-                </label>
-                <input
-                    type="password"
-                    id="loginSecurityKey"
-                    placeholder="Enter Security Key (e.g. MAHA-2026)"
-                    autocomplete="off">
-                <small style="display:block; font-size:11.5px; color:#78350f; margin-top:4px;">
-                    🔒 Official key required to access Admin Control Center. Demo Key: <strong style="background:#fef3c7; padding:1px 5px; border-radius:4px; font-family:monospace;">MAHA-2026</strong>
-                </small>
+            <div id="citizenAutoNote" style="font-size:12px; color:#64748b; margin-bottom:14px; line-height:1.4;">
+                💡 <em>Any citizen can enter their mobile number & password to login or create an account instantly.</em>
             </div>
+
+            <!-- Hidden dummy for backwards-compatibility -->
+            <input type="hidden" id="loginSecurityKey" value="">
 
             <button type="submit" class="modal-submit" id="loginSubmitBtn">
                 Login
@@ -1201,39 +1168,7 @@
                 id="registerEmail"
                 placeholder="Enter email address">
 
-            <label for="registerRole">Account Role</label>
-            <select id="registerRole" class="city-dropdown" style="margin-bottom:12px;" onchange="toggleRegisterDomain(this.value)">
-                <option value="citizen">Citizen (Report & Track)</option>
-                <option value="admin">Municipal Administrator / Officer</option>
-                <option value="worker">Municipal Field Worker</option>
-            </select>
-
-            <div id="registerDomainGroup" class="hidden">
-                <label for="registerDomain">Worker Domain / Department</label>
-                <select id="registerDomain" class="city-dropdown" style="margin-bottom:12px;">
-                    <option value="Sanitation & Solid Waste Department">Sanitation & Solid Waste Department</option>
-                    <option value="Road Infrastructure & Maintenance">Road Infrastructure & Maintenance</option>
-                    <option value="Streetlight & Electrical Department">Streetlight & Electrical Department</option>
-                    <option value="Water Works & Supply Department">Water Works & Supply Department</option>
-                    <option value="Drainage & Sewage Management">Drainage & Sewage Management</option>
-                </select>
-            </div>
-
-            <!-- Admin Security Key for Admin Registration -->
-            <div id="registerSecurityKeyGroup" class="admin-security-key-box hidden">
-                <label for="registerSecurityKey" style="display:flex; align-items:center; gap:6px; color:#b45309; font-weight:800; font-size:13px; margin-bottom:4px;">
-                    🛡️ Municipal Officer Security Key
-                    <span style="font-size:11px; color:#92400e; font-weight:normal;">(Required for Admin Account)</span>
-                </label>
-                <input
-                    type="password"
-                    id="registerSecurityKey"
-                    placeholder="Enter Security Key (e.g. MAHA-2026)"
-                    autocomplete="off">
-                <small style="display:block; font-size:11.5px; color:#78350f; margin-top:4px;">
-                    🔒 Official key required. Demo Key: <strong style="background:#fef3c7; padding:1px 5px; border-radius:4px; font-family:monospace;">MAHA-2026</strong>
-                </small>
-            </div>
+            <input type="hidden" id="registerRole" value="citizen">
 
             <label for="registerPassword">Password</label>
             <input

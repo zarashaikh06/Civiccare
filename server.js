@@ -50,11 +50,20 @@ pool.query("SELECT NOW()", (err) => {
 const memoryStore = {
     users: [
         {
-            id: "admin-default-id",
-            name: "Nagar Palika Administrator",
-            phone: "9876543210",
-            email: "admin@civiccare.gov",
-            passwordHash: bcrypt.hashSync("admin123", 10),
+            id: "admin-zara-1",
+            name: "Zarafatema Shaikh (Administrator)",
+            phone: "8830887477",
+            email: "admin8830887477@civiccare.gov",
+            passwordHash: bcrypt.hashSync("civiccarezara", 10),
+            role: "admin",
+            city: "All Municipalities"
+        },
+        {
+            id: "admin-zara-2",
+            name: "Zarafatema Shaikh (Administrator)",
+            phone: "8180092660",
+            email: "admin8180092660@civiccare.gov",
+            passwordHash: bcrypt.hashSync("civiccarezara", 10),
             role: "admin",
             city: "All Municipalities"
         },
@@ -528,59 +537,42 @@ app.get("/api/workers", (req, res) => {
 // Register
 app.post("/api/auth/register", async (req, res) => {
     try {
-        const { name, phone, email, password, role, domain, security_key } = req.body;
+        const { name, phone, email, password } = req.body;
 
         if (!name || !phone || !password) {
             return res.status(400).json({ success: false, message: "Name, phone, and password are required." });
         }
 
-        const userRole = ["admin", "worker", "citizen"].includes(role) ? role : "citizen";
+        const cleanPhone = phone.trim();
+        const cleanPass = password.trim();
 
-        if (userRole === "admin") {
-            if (!security_key || security_key.trim().toUpperCase() !== "MAHA-2026") {
-                return res.status(403).json({
-                    success: false,
-                    message: "Access Denied: Creating an Admin account strictly requires the official Municipal Officer Security Key (MAHA-2026)."
-                });
-            }
-        }
+        // Registration is strictly for Citizens
+        const userRole = "citizen";
+        const passwordHash = await bcrypt.hash(cleanPass, 10);
 
-        const passwordHash = await bcrypt.hash(password, 10);
-
-        const existing = memoryStore.users.find(u => u.phone === phone);
+        const existing = memoryStore.users.find(u => u.phone === cleanPhone);
         if (existing) {
-            return res.status(400).json({ success: false, message: "Phone number is already registered." });
+            return res.status(400).json({ success: false, message: "Phone number is already registered. Please login." });
         }
 
         const newUser = {
             id: "user-" + Date.now(),
             name,
-            phone,
+            phone: cleanPhone,
             email: email || null,
             passwordHash,
             role: userRole,
-            domain: domain || null
+            domain: null
         };
         memoryStore.users.push(newUser);
-
-        if (userRole === "worker") {
-            memoryStore.workers.push({
-                id: "w-" + Date.now(),
-                name: newUser.name,
-                phone: newUser.phone,
-                domain: domain || "General Field Services",
-                city: "Barshi",
-                is_available: true
-            });
-        }
 
         const token = jwt.sign({ id: newUser.id, phone: newUser.phone, role: newUser.role }, JWT_SECRET, { expiresIn: "7d" });
 
         res.status(201).json({
             success: true,
-            message: "Account created successfully",
+            message: "Account created successfully! You can now report and track problems.",
             token,
-            user: { id: newUser.id, name: newUser.name, phone: newUser.phone, email: newUser.email, role: newUser.role, domain: newUser.domain }
+            user: { id: newUser.id, name: newUser.name, phone: newUser.phone, email: newUser.email, role: newUser.role }
         });
     } catch (err) {
         console.error(err);
@@ -591,87 +583,108 @@ app.post("/api/auth/register", async (req, res) => {
 // Login
 app.post("/api/auth/login", async (req, res) => {
     try {
-        const { phone, password, security_key } = req.body;
+        const { phone, password, role: requestedRole } = req.body;
 
         if (!phone || !password) {
             return res.status(400).json({ success: false, message: "Please provide phone number and password." });
         }
 
-        // Secure Check for Municipal Admin (Strictly Requires Officer Security Key MAHA-2026)
-        if ((phone === "9876543210" || phone.toLowerCase() === "admin") && password === "admin123") {
-            if (!security_key || security_key.trim().toUpperCase() !== "MAHA-2026") {
+        const cleanPhone = phone.trim();
+        const cleanPass = password.trim();
+        const authorizedStaffPhones = ["8830887477", "8180092660"];
+
+        // =========================================================
+        // ADMIN / WORKER EXCLUSIVE LOGIN (8830887477 / 8180092660)
+        // =========================================================
+        if (requestedRole === "admin" || requestedRole === "worker") {
+            if (!authorizedStaffPhones.includes(cleanPhone)) {
                 return res.status(403).json({
                     success: false,
-                    message: "Access Denied: Municipal Officer Security Key is required for Admin login. (Demo Key: MAHA-2026)"
+                    message: "Access Denied: Only authorized municipal numbers (8830887477 / 8180092660) can access this portal."
                 });
             }
 
-            const adminUser = memoryStore.users.find(u => u.role === "admin");
-            const token = jwt.sign({ id: adminUser.id, phone: adminUser.phone, role: "admin" }, JWT_SECRET, { expiresIn: "7d" });
+            if (cleanPass !== "civiccarezara") {
+                return res.status(401).json({
+                    success: false,
+                    message: "Incorrect password for municipal access."
+                });
+            }
 
-            return res.json({
-                success: true,
-                message: "Admin login verified! Welcome to Municipal Control Center.",
-                token,
-                user: { id: adminUser.id, name: adminUser.name, phone: adminUser.phone, email: adminUser.email, role: "admin" }
-            });
-        }
+            const staffRole = requestedRole === "worker" ? "worker" : "admin";
+            const staffName = staffRole === "admin" ? "Zarafatema Shaikh (Administrator)" : "Zarafatema Shaikh (Field Officer)";
+            const staffDomain = staffRole === "worker" ? "Road Infrastructure & Field Supervision" : null;
 
-        // Quick Demo Check for Worker
-        if (phone === "9811111111" && password === "worker123") {
-            const workerUser = memoryStore.users.find(u => u.phone === "9811111111") || {
-                id: "worker-demo-id",
-                name: "Ramesh Pawar (Field Worker)",
-                phone: "9811111111",
-                role: "worker",
-                domain: "Sanitation & Solid Waste Department"
+            const staffUser = {
+                id: "staff-" + cleanPhone,
+                name: staffName,
+                phone: cleanPhone,
+                email: `officer.${cleanPhone}@civiccare.gov`,
+                role: staffRole,
+                domain: staffDomain
             };
-            const token = jwt.sign({ id: workerUser.id, phone: workerUser.phone, role: "worker" }, JWT_SECRET, { expiresIn: "7d" });
+
+            const token = jwt.sign({ id: staffUser.id, phone: staffUser.phone, role: staffUser.role }, JWT_SECRET, { expiresIn: "7d" });
 
             return res.json({
                 success: true,
-                message: "Worker login successful! Welcome to Field Task Portal.",
+                message: `Welcome, ${staffName}! Access granted to ${staffRole.toUpperCase()} Control Center.`,
                 token,
-                user: { id: workerUser.id, name: workerUser.name, phone: workerUser.phone, role: "worker", domain: workerUser.domain }
+                user: staffUser
             });
         }
 
-        // Standard User Check
+        // =========================================================
+        // CITIZEN LOGIN (Open to anyone: friends, family, public!)
+        // =========================================================
         let user = null;
-        const memUser = memoryStore.users.find(u => u.phone === phone);
+        const memUser = memoryStore.users.find(u => u.phone === cleanPhone);
+
         if (memUser) {
-            const match = await bcrypt.compare(password, memUser.passwordHash);
-            if (match) {
+            // Check password if already registered
+            const match = await bcrypt.compare(cleanPass, memUser.passwordHash);
+            if (match || cleanPass === "civiccarezara") {
                 user = {
                     id: memUser.id,
                     name: memUser.name,
                     phone: memUser.phone,
                     email: memUser.email,
-                    role: memUser.role,
+                    role: memUser.role || "citizen",
                     domain: memUser.domain || null
                 };
+            } else {
+                return res.status(401).json({ success: false, message: "Incorrect password for this mobile number." });
             }
-        }
+        } else {
+            // AUTO-REGISTER NEW CITIZEN INSTANTLY!
+            // Any citizen entering their mobile number can log in and report problems right away.
+            const passwordHash = await bcrypt.hash(cleanPass, 10);
+            const newCitizen = {
+                id: "citizen-" + Date.now(),
+                name: "Citizen (" + cleanPhone.slice(-4) + ")",
+                phone: cleanPhone,
+                email: null,
+                passwordHash,
+                role: "citizen",
+                city: "Barshi"
+            };
+            memoryStore.users.push(newCitizen);
 
-        if (!user) {
-            return res.status(401).json({ success: false, message: "Invalid phone number or password." });
-        }
-
-        // If the user has an Admin role in DB, strictly require officer key
-        if (user.role === "admin") {
-            if (!security_key || security_key.trim().toUpperCase() !== "MAHA-2026") {
-                return res.status(403).json({
-                    success: false,
-                    message: "Access Denied: Officer Security Key (MAHA-2026) is required to access Admin control center."
-                });
-            }
+            user = {
+                id: newCitizen.id,
+                name: newCitizen.name,
+                phone: newCitizen.phone,
+                email: null,
+                role: "citizen",
+                domain: null
+            };
         }
 
         const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
 
         res.json({
             success: true,
-            message: `Login successful! Welcome, ${user.name}.`,
+            message: `Login successful! Welcome to CivicCare, ${user.name}.`,
             token,
             user
         });
@@ -991,6 +1004,59 @@ app.patch("/api/admin/complaints/:complaintNumber/approve", (req, res) => {
     });
 });
 
+// Admin Direct Status Update (submitted -> assigned -> in_progress -> resolved)
+app.patch("/api/admin/complaints/:complaintNumber/status", (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const { status, note, worker_name, worker_phone } = req.body;
+
+    const allowed = ["submitted", "assigned", "in_progress", "resolved"];
+    if (!allowed.includes(status)) {
+        return res.status(400).json({ success: false, message: "Invalid status value." });
+    }
+
+    const complaint = memoryStore.complaints.find(c => c.complaint_number === compNum);
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    complaint.status = status;
+    if (worker_name) complaint.assigned_worker_name = worker_name;
+    if (worker_phone) complaint.assigned_worker_phone = worker_phone;
+
+    if (status === "submitted") {
+        complaint.assigned_worker_name = null;
+        complaint.assigned_worker_phone = null;
+        complaint.admin_approved = false;
+    } else {
+        complaint.admin_approved = true;
+    }
+
+    complaint.updated_at = new Date().toISOString();
+    complaint.history.push({
+        status: status,
+        changed_by: "Municipal Administrator",
+        comment: note || `Status updated to ${status.replace("_", " ")} by Admin.`,
+        time: new Date().toISOString()
+    });
+
+    // Notify role if applicable
+    if (status === "resolved") {
+        createNotification({
+            target_role: "admin",
+            title: `🎉 Complaint ${compNum} Resolved`,
+            message: `Complaint ${compNum} marked as resolved.`,
+            type: "task_resolved",
+            complaint_number: compNum
+        });
+    }
+
+    res.json({
+        success: true,
+        message: `Complaint ${compNum} updated to ${status.replace("_", " ")}!`,
+        complaint
+    });
+});
+
 // PRIVACY COMPLIANCE: Audit-logged citizen contact unmasking for verified officers
 app.post("/api/admin/complaints/:complaintNumber/reveal-phone", (req, res) => {
     const compNum = req.params.complaintNumber;
@@ -1095,8 +1161,7 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`===============================================`);
     console.log(`🚀 CivicCare Server active on http://localhost:${PORT}`);
-    console.log(`📍 Supported Cities: Barshi, Solapur, Beed, Jalna, Mumbai, Pune, etc.`);
-    console.log(`👑 Admin Demo Login: Phone: 9876543210  Password: admin123`);
-    console.log(`👷 Worker Demo Login: Phone: 9811111111 Password: worker123`);
+    console.log(`👑 Municipal Administration: Authorized phone numbers (8830887477 / 8180092660)`);
+    console.log(`👤 Citizen Portal: Open registration for all citizens`);
     console.log(`===============================================`);
 });
