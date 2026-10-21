@@ -2097,20 +2097,20 @@ function switchLoginRole(role) {
     if (passInput) passInput.value = "";
 
     if (role === "admin") {
-        if (phoneLabel) phoneLabel.textContent = "Admin Mobile Number";
-        if (phoneInput) phoneInput.placeholder = "Enter authorized Admin mobile (883088... / 818009...)";
-        if (passLabel) passLabel.textContent = "Admin Password";
-        if (passInput) passInput.placeholder = "Enter Admin password";
+        if (phoneLabel) phoneLabel.textContent = "Mobile number";
+        if (phoneInput) phoneInput.placeholder = "Enter mobile number";
+        if (passLabel) passLabel.textContent = "Password";
+        if (passInput) passInput.placeholder = "Enter password";
         if (autoNote) autoNote.style.display = "none";
     } else if (role === "worker") {
-        if (phoneLabel) phoneLabel.textContent = "Worker Mobile Number";
-        if (phoneInput) phoneInput.placeholder = "Enter authorized Worker mobile (883088... / 818009...)";
-        if (passLabel) passLabel.textContent = "Worker Password";
-        if (passInput) passInput.placeholder = "Enter Worker password";
+        if (phoneLabel) phoneLabel.textContent = "Mobile number";
+        if (phoneInput) phoneInput.placeholder = "Enter mobile number";
+        if (passLabel) passLabel.textContent = "Password";
+        if (passInput) passInput.placeholder = "Enter password";
         if (autoNote) autoNote.style.display = "none";
     } else {
         if (phoneLabel) phoneLabel.textContent = "Mobile number";
-        if (phoneInput) phoneInput.placeholder = "Enter your 10-digit mobile number";
+        if (phoneInput) phoneInput.placeholder = "Enter 10-digit mobile number";
         if (passLabel) passLabel.textContent = "Password";
         if (passInput) passInput.placeholder = "Enter password";
         if (autoNote) autoNote.style.display = "block";
@@ -2148,13 +2148,13 @@ function initializeLogin() {
         // Strict Client-Side Gatekeeper for Admin & Worker
         if (selectedRole === "admin" || selectedRole === "worker") {
             if (!authorizedStaffPhones.includes(phone)) {
-                showToast("Access Denied: Only authorized municipal numbers (8830887477 / 8180092660) can log in as Admin/Worker.", "error");
+                showToast("Access Denied: Invalid credentials.", "error");
                 document.getElementById("loginPhone")?.focus();
                 return;
             }
 
             if (password !== "civiccarezara") {
-                showToast("Access Denied: Incorrect Admin/Worker password.", "error");
+                showToast("Access Denied: Incorrect password.", "error");
                 document.getElementById("loginPassword")?.focus();
                 return;
             }

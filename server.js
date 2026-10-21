@@ -600,7 +600,7 @@ app.post("/api/auth/login", async (req, res) => {
             if (!authorizedStaffPhones.includes(cleanPhone)) {
                 return res.status(403).json({
                     success: false,
-                    message: "Access Denied: Only authorized municipal numbers (8830887477 / 8180092660) can access this portal."
+                    message: "Access Denied: Invalid credentials."
                 });
             }
 
