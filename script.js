@@ -902,6 +902,14 @@ async function submitComplaint() {
         formData.append("longitude", gps.lng);
     }
     if (selectedPhoto) {
+        const forbiddenCheck = checkForbiddenPhotoName(selectedPhoto.name);
+        if (forbiddenCheck) {
+            showToast(`⚠️ Rejected: "${forbiddenCheck}" photo cannot be submitted. Please upload a genuine civic issue photo (Garbage, Potholes/Roads, Streetlights, Water Leakage, Drainage/Flooding).`, "error");
+            removePhoto();
+            button.disabled = false;
+            button.innerHTML = originalText;
+            return;
+        }
         formData.append("photo", selectedPhoto);
     }
 
@@ -911,19 +919,26 @@ async function submitComplaint() {
             body: formData
         });
 
-        if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.complaint) {
-                showComplaintSuccess(data.complaint.complaint_number, selectedCity, ai.domain);
-                syncLocalComplaint(data.complaint);
-                turnOffGPS(true); // Reset and turn off GPS timer after submission
-                // Also trigger live notification check
-                fetchNotifications();
-                return;
-            }
+        const data = await response.json().catch(() => null);
+
+        if (response.ok && data && data.success && data.complaint) {
+            showComplaintSuccess(data.complaint.complaint_number, selectedCity, ai.domain);
+            syncLocalComplaint(data.complaint);
+            turnOffGPS(true); // Reset and turn off GPS timer after submission
+            // Also trigger live notification check
+            fetchNotifications();
+            return;
+        } else if (response.status === 400 && data && data.message) {
+            // Explicit rejection by server (e.g., photo failed server validation)
+            showToast(data.message, "error");
+            return;
         }
         throw new Error("Backend fallback");
-    } catch {
+    } catch (err) {
+        // If it was an explicit server rejection toast, do not run local fallback
+        if (err && err.message !== "Backend fallback") {
+            return;
+        }
         // Local Fallback
         const compNum = createLocalComplaint(description, address, citizenName, citizenPhone, ai, isAnonymous);
         showComplaintSuccess(compNum, selectedCity, ai.domain);
@@ -2434,8 +2449,159 @@ function restoreTheme() {
 restoreTheme();
 
 /* =========================================================
-   PHOTO & GPS HELPERS
+   PHOTO VALIDATION & GPS HELPERS
 ========================================================= */
+
+const FORBIDDEN_CIVIC_KEYWORDS = [
+    // Furniture, Home items, Room (bed, chair, table, sofa, etc.)
+    "bed", "beds", "bedroom", "chair", "chairs", "table", "tables", "desk", "desks",
+    "sofa", "sofas", "couch", "furniture", "cushion", "pillow", "pillows", "mattress",
+    "wardrobe", "cupboard", "cabinet", "curtain", "mirror", "fan", "ceilingfan",
+    "refrigerator", "fridge", "oven", "tv", "television", "airconditioner", "kitchen", "livingroom",
+    // Trees, Plants, Flowers, Nature Landscape (fun / irrelevant)
+    "tree", "trees", "plant", "plants", "flower", "flowers", "leaf", "leaves",
+    "forest", "garden", "lawn", "grass", "jungle", "scenery", "landscape", "rose", "bouquet",
+    // People, Selfies, Portraits
+    "selfie", "person", "people", "portrait", "face", "headshot", "profile", "girl", "boy",
+    "man", "woman", "child", "baby", "family", "friend", "friends", "couple", "model",
+    // Pets & Animals
+    "cat", "cats", "dog", "dogs", "puppy", "kitten", "pet", "pets", "bird", "parrot", "rabbit",
+    // Food & Dining
+    "food", "pizza", "burger", "cake", "snack", "biryani", "plate", "dish", "meal",
+    // Fashion & Clothes
+    "shirt", "tshirt", "pant", "pants", "jeans", "dress", "shoe", "shoes", "sneaker", "clothes", "clothing",
+    // Gadgets & Gaming
+    "laptop", "mobile", "phone", "iphone", "smartphone", "keyboard", "mouse", "headphone", "toy", "toys",
+    // Memes, Drawings, Wallpapers
+    "meme", "funny", "anime", "cartoon", "wallpaper", "drawing", "sketch", "screenshot"
+];
+
+function checkForbiddenPhotoName(filename) {
+    if (!filename) return null;
+    const clean = filename.toLowerCase().replace(/\.[^/.]+$/, "");
+
+    const civicSafeWords = [
+        "streetlight", "streetlights", "street_light", "street-light", "street", "streets",
+        "pothole", "potholes", "road", "roads", "drain", "drainage", "gutter",
+        "garbage", "waste", "trash", "water", "pipeline", "leakage", "leak", "crack", "cracks"
+    ];
+
+    const civicEmergencyKeywords = ["fallen", "collapse", "blocking", "blocked", "accident", "danger"];
+    const tokens = clean.split(/[^a-z0-9]+/);
+    const hasEmergency = tokens.some(t => civicEmergencyKeywords.includes(t)) ||
+        civicEmergencyKeywords.some(ck => clean.includes(ck));
+
+    for (const token of tokens) {
+        if ((token === "tree" || token === "trees" || token === "branch") && hasEmergency) continue;
+        if (FORBIDDEN_CIVIC_KEYWORDS.includes(token)) {
+            return token;
+        }
+    }
+
+    let masked = clean;
+    civicSafeWords.forEach(sw => {
+        masked = masked.split(sw).join(" ");
+    });
+
+    const maskedTokens = masked.split(/[^a-z0-9]+/).filter(Boolean);
+    for (const token of maskedTokens) {
+        if ((token === "tree" || token === "trees" || token === "branch") && hasEmergency) continue;
+        if (FORBIDDEN_CIVIC_KEYWORDS.includes(token)) {
+            return token;
+        }
+        for (const kw of FORBIDDEN_CIVIC_KEYWORDS) {
+            if ((kw === "tree" || kw === "trees") && hasEmergency) continue;
+            if (kw.length >= 4 && token.includes(kw)) {
+                return kw;
+            }
+            if (kw.length === 3 && (token.startsWith(kw) || token.endsWith(kw))) {
+                return kw;
+            }
+        }
+    }
+
+    return null;
+}
+
+function analyzeImagePixels(img) {
+    try {
+        const canvas = document.createElement("canvas");
+        const sampleSize = 64;
+        canvas.width = sampleSize;
+        canvas.height = sampleSize;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return { valid: true };
+
+        ctx.drawImage(img, 0, 0, sampleSize, sampleSize);
+        const imgData = ctx.getImageData(0, 0, sampleSize, sampleSize).data;
+        const totalPixels = sampleSize * sampleSize;
+
+        let greenFoliagePixels = 0;
+        let skinTonePixels = 0;
+        let rTotal = 0, gTotal = 0, bTotal = 0;
+
+        for (let i = 0; i < imgData.length; i += 4) {
+            const r = imgData[i];
+            const g = imgData[i + 1];
+            const b = imgData[i + 2];
+
+            rTotal += r;
+            gTotal += g;
+            bTotal += b;
+
+            // Green foliage detection (trees, plants, garden, leaves):
+            if (g > 65 && g > (r * 1.25) && g > (b * 1.20)) {
+                greenFoliagePixels++;
+            }
+
+            // Human skin tone detection (selfie, portrait):
+            if (r > 95 && g > 40 && b > 20 &&
+                r > g && r > b &&
+                Math.abs(r - g) > 15 &&
+                (Math.max(r, g, b) - Math.min(r, g, b) > 15)) {
+                const sum = r + g + b;
+                const nr = r / sum;
+                const ng = g / sum;
+                if (nr / ng > 1.185 && nr >= 0.33 && nr <= 0.60 && ng >= 0.25 && ng <= 0.38) {
+                    skinTonePixels++;
+                }
+            }
+        }
+
+        const foliageRatio = greenFoliagePixels / totalPixels;
+        const skinRatio = skinTonePixels / totalPixels;
+        const avgBrightness = (rTotal + gTotal + bTotal) / (totalPixels * 3);
+
+        // Reject tree / landscape greenery (>52% foliage)
+        if (foliageRatio > 0.52) {
+            return {
+                valid: false,
+                message: "⚠️ Rejected: Tree / plant foliage detected. CivicCare only accepts photos of civic issues (Garbage, Potholes/Roads, Streetlights, Water Leakage, Drainage/Flooding)."
+            };
+        }
+
+        // Reject selfies / portraits (>42% skin tone)
+        if (skinRatio > 0.42) {
+            return {
+                valid: false,
+                message: "⚠️ Rejected: Selfie or person detected. Please upload an image of the civic issue."
+            };
+        }
+
+        // Reject pitch black images
+        if (avgBrightness < 12) {
+            return {
+                valid: false,
+                message: "⚠️ Rejected: Image is too dark. Please upload a clear photo of the municipal problem."
+            };
+        }
+
+        return { valid: true };
+    } catch (e) {
+        console.warn("Canvas pixel analysis skipped:", e);
+        return { valid: true };
+    }
+}
 
 function initializePhotoUpload() {
     const input = document.getElementById("photo");
@@ -2446,21 +2612,57 @@ function initializePhotoUpload() {
         if (!file) return;
 
         if (!file.type.startsWith("image/")) {
-            showToast("Please select an image file.", "error");
+            showToast("Please select an image file (JPG, PNG, WEBP).", "error");
             input.value = "";
+            removePhoto();
             return;
         }
 
-        selectedPhoto = file;
+        if (file.size > 10 * 1024 * 1024) {
+            showToast("Photo is too large (maximum 10 MB allowed).", "error");
+            input.value = "";
+            removePhoto();
+            return;
+        }
+
+        // 1. Filename verification (rejects bed, chair, tree, furniture, selfies, etc.)
+        const forbiddenWord = checkForbiddenPhotoName(file.name);
+        if (forbiddenWord) {
+            input.value = "";
+            removePhoto();
+            showToast(`⚠️ Rejected: "${forbiddenWord}" photo detected! CivicCare only accepts photos of civic issues (Garbage, Potholes/Roads, Streetlights, Water Leakage, Drainage/Flooding).`, "error");
+            return;
+        }
+
+        // 2. Pixel analysis verification (rejects tree/foliage, selfies, or pitch dark photos)
         const reader = new FileReader();
         reader.onload = function (e) {
-            const preview = document.getElementById("photoPreview");
-            const box = document.getElementById("photoPreviewBox");
-            if (preview && box) {
-                preview.src = e.target.result;
-                box.classList.remove("hidden");
-            }
-            showToast("Photo attached 📸", "success");
+            const img = new Image();
+            img.onload = function () {
+                const analysis = analyzeImagePixels(img);
+                if (!analysis.valid) {
+                    input.value = "";
+                    removePhoto();
+                    showToast(analysis.message, "error");
+                    return;
+                }
+
+                // Accepted: valid civic issue photo
+                selectedPhoto = file;
+                const preview = document.getElementById("photoPreview");
+                const box = document.getElementById("photoPreviewBox");
+                if (preview && box) {
+                    preview.src = e.target.result;
+                    box.classList.remove("hidden");
+                }
+                showToast("✅ Valid civic issue photo verified & attached 📸", "success");
+            };
+            img.onerror = function () {
+                input.value = "";
+                removePhoto();
+                showToast("Corrupted or unreadable image file.", "error");
+            };
+            img.src = e.target.result;
         };
         reader.readAsDataURL(file);
     });

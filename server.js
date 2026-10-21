@@ -751,6 +751,93 @@ app.post("/api/complaints", upload.single("photo"), (req, res) => {
             return res.status(400).json({ success: false, message: "Category is required." });
         }
 
+        // Validate uploaded photo against non-civic / irrelevant objects
+        if (req.file) {
+            const forbiddenNames = [
+                // Furniture & Household items
+                "bed", "beds", "bedroom", "chair", "chairs", "table", "tables", "desk", "desks",
+                "sofa", "sofas", "couch", "furniture", "cushion", "pillow", "pillows", "mattress",
+                "wardrobe", "cupboard", "cabinet", "curtain", "mirror", "fan", "ceilingfan",
+                "refrigerator", "fridge", "oven", "tv", "television", "airconditioner", "kitchen", "livingroom",
+                // Trees, Plants & Landscape (fun / irrelevant)
+                "tree", "trees", "plant", "plants", "flower", "flowers", "leaf", "leaves",
+                "forest", "garden", "lawn", "grass", "jungle", "scenery", "landscape", "rose", "bouquet",
+                // People, Selfies, Portraits
+                "selfie", "person", "people", "portrait", "face", "headshot", "profile", "girl", "boy",
+                "man", "woman", "child", "baby", "family", "friend", "friends", "couple", "model",
+                // Pets & Animals
+                "cat", "cats", "dog", "dogs", "puppy", "kitten", "pet", "pets", "bird", "parrot", "rabbit",
+                // Food
+                "food", "pizza", "burger", "cake", "snack", "biryani", "plate", "dish", "meal",
+                // Clothes
+                "shirt", "tshirt", "pant", "pants", "jeans", "dress", "shoe", "shoes", "sneaker", "clothes", "clothing",
+                // Gadgets
+                "laptop", "mobile", "phone", "iphone", "smartphone", "keyboard", "mouse", "toy", "toys",
+                // Memes & Graphics
+                "meme", "funny", "anime", "cartoon", "wallpaper", "drawing", "screenshot"
+            ];
+
+            const civicSafeWords = [
+                "streetlight", "streetlights", "street_light", "street-light", "street", "streets",
+                "pothole", "potholes", "road", "roads", "drain", "drainage", "gutter",
+                "garbage", "waste", "trash", "water", "pipeline", "leakage", "leak", "crack", "cracks"
+            ];
+
+            const orig = (req.file.originalname || "").toLowerCase();
+            const clean = orig.replace(/\.[^/.]+$/, "");
+            const tokens = clean.split(/[^a-z0-9]+/);
+
+            const civicEmergencyKeywords = ["fallen", "collapse", "blocking", "blocked", "accident", "danger"];
+            const hasEmergency = tokens.some(t => civicEmergencyKeywords.includes(t)) ||
+                civicEmergencyKeywords.some(ck => clean.includes(ck));
+
+            let matchedForbidden = null;
+            for (const token of tokens) {
+                if ((token === "tree" || token === "trees" || token === "branch") && hasEmergency) continue;
+                if (forbiddenNames.includes(token)) {
+                    matchedForbidden = token;
+                    break;
+                }
+            }
+
+            if (!matchedForbidden) {
+                let masked = clean;
+                civicSafeWords.forEach(sw => {
+                    masked = masked.split(sw).join(" ");
+                });
+                const maskedTokens = masked.split(/[^a-z0-9]+/).filter(Boolean);
+                for (const token of maskedTokens) {
+                    if ((token === "tree" || token === "trees" || token === "branch") && hasEmergency) continue;
+                    if (forbiddenNames.includes(token)) {
+                        matchedForbidden = token;
+                        break;
+                    }
+                    for (const kw of forbiddenNames) {
+                        if ((kw === "tree" || kw === "trees") && hasEmergency) continue;
+                        if (kw.length >= 4 && token.includes(kw)) {
+                            matchedForbidden = kw;
+                            break;
+                        }
+                        if (kw.length === 3 && (token.startsWith(kw) || token.endsWith(kw))) {
+                            matchedForbidden = kw;
+                            break;
+                        }
+                    }
+                    if (matchedForbidden) break;
+                }
+            }
+
+            if (matchedForbidden) {
+                if (req.file.path && fs.existsSync(req.file.path)) {
+                    try { fs.unlinkSync(req.file.path); } catch (e) {}
+                }
+                return res.status(400).json({
+                    success: false,
+                    message: `⚠️ Photo rejected: "${matchedForbidden}" detected. CivicCare only accepts photos of real civic issues (Garbage, Potholes/Roads, Streetlights, Water Leakage, Drainage/Flooding).`
+                });
+            }
+        }
+
         const complaintNumber = "CC-" + Math.floor(10000000 + Math.random() * 90000000);
         const photoUrl = req.file ? `/uploads/${req.file.filename}` : null;
 
