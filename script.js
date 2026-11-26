@@ -300,21 +300,43 @@ function formatRelativeTime(isoString) {
     }
 }
 
+function formatDurationHoursDays(totalMinutes, includeMinutes = true) {
+    const absMins = Math.max(1, Math.floor(Math.abs(totalMinutes)));
+    const days = Math.floor(absMins / 1440);
+    const hrs = Math.floor((absMins % 1440) / 60);
+    const mins = absMins % 60;
+
+    if (days > 0) {
+        return `${days}d ${hrs}h`;
+    }
+    if (includeMinutes) {
+        return `${hrs}h ${mins}m`;
+    }
+    return `${hrs}h`;
+}
+
 function getSLAInfo(complaint) {
     const pr = complaint.priority || "normal";
-    const slaHours = complaint.sla_hours || (pr === "urgent" ? 24 : pr === "high" ? 48 : 72);
+    const slaHours = Number(complaint.sla_hours) || (pr === "urgent" ? 24 : pr === "high" ? 48 : 72);
+    const slaDays = Math.round(slaHours / 24);
+    const slaTargetLabel = slaHours >= 24
+        ? `${slaDays} Day${slaDays > 1 ? 's' : ''} (${slaHours}h)`
+        : `${slaHours}h`;
     const createdTime = complaint.created_at ? new Date(complaint.created_at).getTime() : Date.now();
     const deadlineTime = complaint.sla_deadline ? new Date(complaint.sla_deadline).getTime() : (createdTime + slaHours * 3600000);
 
     if (complaint.status === "resolved") {
         const resolvedTime = complaint.resolved_at ? new Date(complaint.resolved_at).getTime() : Date.now();
+        const tookMins = Math.max(60, Math.round((resolvedTime - createdTime) / 60000));
         const tookHours = Math.max(1, Math.round((resolvedTime - createdTime) / 3600000));
+        const tookLabel = formatDurationHoursDays(tookMins, false);
         return {
-            text: `✅ Resolved in ${tookHours}h`,
+            text: `✅ Resolved in ${tookLabel}`,
             badgeClass: "sla-badge sla-resolved",
             isResolved: true,
             isOverdue: false,
-            tookHours: tookHours
+            tookHours: tookHours,
+            slaTargetLabel
         };
     }
 
@@ -322,22 +344,75 @@ function getSLAInfo(complaint) {
     const diffMs = deadlineTime - now;
 
     if (diffMs > 0) {
-        const hrs = Math.floor(diffMs / 3600000);
-        const mins = Math.floor((diffMs % 3600000) / 60000);
+        const diffMins = Math.floor(diffMs / 60000);
+        const remLabel = formatDurationHoursDays(diffMins, true);
         return {
-            text: `⏱️ ${hrs}h ${mins}m left`,
+            text: `⏱️ ${remLabel} left`,
             badgeClass: "sla-badge sla-ok",
             isResolved: false,
-            isOverdue: false
+            isOverdue: false,
+            slaTargetLabel
         };
     } else {
-        const overdueHours = Math.max(1, Math.floor(Math.abs(diffMs) / 3600000));
+        const overdueMins = Math.max(60, Math.floor(Math.abs(diffMs) / 60000));
+        const overdueLabel = formatDurationHoursDays(overdueMins, true);
         return {
-            text: `⚠️ Overdue by ${overdueHours}h (Escalated)`,
+            text: `⚠️ Overdue by ${overdueLabel} (Escalated)`,
             badgeClass: "sla-badge sla-overdue",
             isResolved: false,
-            isOverdue: true
+            isOverdue: true,
+            slaTargetLabel
         };
+    }
+}
+
+function getWorkerResponseStatus(complaint) {
+    if (!complaint || complaint.status !== "assigned" || !complaint.assigned_worker_name || complaint.worker_acknowledged_at) {
+        return { isPendingResponse: false, isUnresponsive: false, elapsedHours: 0, thresholdHours: 0 };
+    }
+    const assignedRef = complaint.assigned_at || complaint.updated_at || complaint.created_at;
+    const assignedMs = assignedRef ? new Date(assignedRef).getTime() : Date.now();
+    const elapsedHours = Math.max(0, (Date.now() - assignedMs) / 3600000);
+    const pr = complaint.priority || "normal";
+    const thresholdHours = pr === "urgent" ? 2 : pr === "high" ? 6 : 12;
+    const isUnresponsive = Boolean(complaint.escalated_to_admin) || elapsedHours >= thresholdHours;
+    return {
+        isPendingResponse: true,
+        isUnresponsive,
+        elapsedHours: Math.round(elapsedHours * 10) / 10,
+        thresholdHours
+    };
+}
+
+let workerVoiceMuted = localStorage.getItem("civiccare_voice_muted") === "true";
+let lastSpokenWorkerKey = "";
+let lastSpokenAdminEscalationKey = "";
+
+function speakVoiceMessage(text) {
+    if (workerVoiceMuted) return false;
+    if (!("speechSynthesis" in window)) return false;
+    try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = "en-IN";
+        utter.rate = 0.96;
+        utter.pitch = 1.0;
+        window.speechSynthesis.speak(utter);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function toggleWorkerVoiceMute() {
+    workerVoiceMuted = !workerVoiceMuted;
+    localStorage.setItem("civiccare_voice_muted", String(workerVoiceMuted));
+    const btn = document.getElementById("btnToggleWorkerMute");
+    if (btn) btn.textContent = workerVoiceMuted ? "🔇 Sound: OFF" : "🔔 Sound: ON";
+    if (workerVoiceMuted && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    } else if (!workerVoiceMuted) {
+        showToast("Voice alerts enabled 🔊", "success");
     }
 }
 
@@ -1451,6 +1526,9 @@ async function loadCitizenDashboard() {
         const isUrgent = c.priority === "urgent";
         const sla = getSLAInfo(c);
         const relTime = formatRelativeTime(c.created_at);
+        const filedDate = formatDateTime(c.created_at);
+        const assignedDate = c.assigned_at ? formatDateTime(c.assigned_at) : null;
+        const resolvedDate = status === "resolved" ? formatDateTime(c.resolved_at || c.updated_at) : null;
 
         const priorityBadge = isUrgent
             ? `<span class="ai-priority-badge priority-urgent" style="font-size:11px; padding:4px 8px; font-weight:900; background:#fee2e2; color:#b91c1c; border-radius:6px; display:inline-flex; align-items:center; gap:2px;">🚨 URGENT</span>`
@@ -1462,7 +1540,9 @@ async function loadCitizenDashboard() {
             <tr style="${isUrgent ? 'background:rgba(239, 68, 68, 0.04);' : ''}">
                 <td>
                     <strong style="color:var(--navy, #1e293b); font-size:13.5px; font-family:monospace; letter-spacing:0.5px;">${escapeHTML(c.complaint_number)}</strong>
-                    <div style="font-size:11px; color:#64748b; margin-top:3px;">📅 ${relTime || 'Recently'}</div>
+                    <div style="font-size:11px; color:#475569; margin-top:3px;">📅 <strong>Filed:</strong> ${filedDate} <span style="color:#64748b;">(${relTime || 'Recently'})</span></div>
+                    ${assignedDate ? `<div style="font-size:11px; color:#047857; margin-top:2px;">👷 <strong>Assigned:</strong> ${assignedDate}</div>` : ''}
+                    ${resolvedDate ? `<div style="font-size:11px; color:#15803d; margin-top:2px;">✅ <strong>Resolved:</strong> ${resolvedDate}</div>` : ''}
                 </td>
                 <td>
                     <div style="font-weight:700; color:var(--navy, #1e293b);">${escapeHTML(c.city || c.municipality_name || "Barshi")}</div>
@@ -1532,6 +1612,7 @@ async function loadAdminDashboard() {
                 }
                 currentAdminComplaints = complaints;
                 updateAdminStats(data.stats);
+                renderAdminEscalationBanner(complaints);
                 renderAdminTable(complaints);
                 return;
             }
@@ -1569,7 +1650,95 @@ async function loadAdminDashboard() {
     };
 
     updateAdminStats(stats);
+    renderAdminEscalationBanner(filtered);
     renderAdminTable(filtered);
+}
+
+function renderAdminEscalationBanner(complaints) {
+    const banner = document.getElementById("adminEscalationBanner");
+    if (!banner) return;
+
+    const escalated = (complaints || []).filter(c => getWorkerResponseStatus(c).isUnresponsive);
+    if (escalated.length === 0) {
+        banner.classList.add("hidden");
+        banner.innerHTML = "";
+        return;
+    }
+
+    banner.classList.remove("hidden");
+    banner.innerHTML = `
+        <div class="admin-escalation-header">
+            <div class="admin-escalation-title">
+                🚨 WORKER NON-RESPONSE ESCALATION ALERT (${escalated.length} Task${escalated.length === 1 ? '' : 's'})
+            </div>
+            <button type="button" class="btn-voice-play" style="background:#dc2626; padding:6px 12px; font-size:12px;" onclick="speakAdminEscalationAlert()">
+                🔊 Hear Admin Escalation Alert
+            </button>
+        </div>
+        <div class="admin-escalation-list">
+            ${escalated.map(c => {
+                const resp = getWorkerResponseStatus(c);
+                const assignedDate = formatDateTime(c.assigned_at || c.updated_at);
+                return `
+                    <div class="admin-escalation-item">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <strong style="color:#991b1b; font-family:monospace;">${escapeHTML(c.complaint_number)}</strong>
+                            <span class="escalation-tag">🚨 No Response (${resp.elapsedHours}h)</span>
+                        </div>
+                        <div><strong>👷 Worker:</strong> ${escapeHTML(c.assigned_worker_name || 'Assigned Crew')} (${escapeHTML(c.assigned_worker_phone || '')})</div>
+                        <div><strong>🗓️ Assigned Date:</strong> ${assignedDate}</div>
+                        <div><strong>⚡ Priority:</strong> ${(c.priority || 'normal').toUpperCase()} (Response limit: ${resp.thresholdHours}h)</div>
+                        <div style="display:flex; gap:6px; margin-top:4px;">
+                            <button type="button" class="btn-voice-play" style="flex:1; padding:6px 8px; font-size:11.5px; background:#ea580c;" onclick="remindUnresponsiveWorker('${escapeHTML(c.complaint_number)}')">
+                                🔔 Send Voice Reminder
+                            </button>
+                            <button type="button" class="btn-action btn-secondary" style="flex:1; justify-content:center; padding:6px 8px; font-size:11.5px;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
+                                🔄 Reassign
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join("")}
+        </div>
+    `;
+
+    const escKey = escalated.map(e => e.complaint_number).join(",");
+    if (escKey !== lastSpokenAdminEscalationKey) {
+        lastSpokenAdminEscalationKey = escKey;
+        speakVoiceMessage(`Admin Alert! ${escalated.length} assigned worker has not responded in time. Please check the escalation panel.`);
+    }
+}
+
+function speakAdminEscalationAlert() {
+    const escalated = (currentAdminComplaints || []).filter(c => getWorkerResponseStatus(c).isUnresponsive);
+    if (escalated.length === 0) return;
+    const first = escalated[0];
+    const resp = getWorkerResponseStatus(first);
+    speakVoiceMessage(`Admin Escalation Alert. ${escalated.length} task awaiting worker response. Worker ${first.assigned_worker_name} has not responded for ${resp.elapsedHours} hours on complaint ${first.complaint_number}.`);
+}
+
+async function remindUnresponsiveWorker(compNum) {
+    try {
+        await fetch(`${API}/admin/complaints/${encodeURIComponent(compNum)}/remind-worker`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" }
+        });
+    } catch {
+        // Fallback
+    }
+
+    const comp = currentAdminComplaints.find(c => c.complaint_number === compNum);
+    addLocalNotification({
+        target_role: "worker",
+        target_phone: comp?.assigned_worker_phone,
+        title: `🚨 URGENT ADMIN REMINDER: ${compNum}`,
+        message: `Admin escalation reminder! Please respond immediately to complaint ${compNum}.`,
+        type: "admin_reminder",
+        complaint_number: compNum
+    });
+
+    showToast(`Urgent Voice/Push reminder sent to ${comp?.assigned_worker_name || 'worker'} 🔔`, "success");
+    speakVoiceMessage(`Urgent reminder dispatched to worker ${comp?.assigned_worker_name || ''} for complaint ${compNum}.`);
 }
 
 function updateAdminStats(stats) {
@@ -1716,13 +1885,18 @@ function renderAdminTable(list) {
 
         const sla = getSLAInfo(c);
         const relTime = formatRelativeTime(c.created_at);
+        const filedDate = formatDateTime(c.created_at);
+        const assignedDate = c.assigned_at ? formatDateTime(c.assigned_at) : null;
+        const resolvedDate = status === "resolved" ? formatDateTime(c.resolved_at || c.updated_at) : null;
+        const workerResp = getWorkerResponseStatus(c);
 
         return `
-            <tr>
+            <tr style="${workerResp.isUnresponsive ? 'background:rgba(220, 38, 38, 0.04);' : ''}">
                 <td>
                     <strong style="color:var(--navy); font-size:14px; font-family:monospace;">${escapeHTML(c.complaint_number)}</strong>
                     ${c.priority === 'urgent' ? '<span class="ai-priority-badge priority-urgent" style="margin-left:4px; font-size:9px;">URGENT</span>' : ''}
-                    <div style="font-size:11px; color:#64748b; margin-top:2px;">📅 ${relTime || 'Recently'}</div>
+                    <div style="font-size:11px; color:#475569; margin-top:2px;">📅 <strong>Filed:</strong> ${filedDate} (${relTime || 'Recently'})</div>
+                    ${resolvedDate ? `<div style="font-size:11px; color:#15803d; margin-top:2px;">✅ <strong>Resolved:</strong> ${resolvedDate}</div>` : ''}
                     <div style="margin-top:3px;"><span class="${sla.badgeClass}">${sla.text}</span></div>
                     ${(c.latitude && c.longitude) ? `<div style="margin-top:4px;"><a href="https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}" target="_blank" class="btn-maps-link">📍 Google Maps</a></div>` : ''}
                     ${c.rating ? `<div style="font-size:11.5px; color:#f59e0b; margin-top:3px; font-weight:bold;">⭐ ${c.rating}/5 Rating</div>` : ''}
@@ -1741,7 +1915,16 @@ function renderAdminTable(list) {
                 </td>
                 <td>
                     ${c.assigned_worker_name
-                        ? `<strong style="color:#059669; font-size:13px;">${escapeHTML(c.assigned_worker_name)}</strong><small style="display:block; color:#64748b;">${escapeHTML(c.assigned_worker_phone || '')}</small>`
+                        ? `<strong style="color:#059669; font-size:13px;">${escapeHTML(c.assigned_worker_name)}</strong>
+                           <small style="display:block; color:#64748b;">${escapeHTML(c.assigned_worker_phone || '')}</small>
+                           ${assignedDate ? `<div style="font-size:11px; color:#334155; margin-top:3px;">🗓️ <strong>Assigned:</strong> ${assignedDate}</div>` : ''}
+                           ${c.worker_acknowledged_at
+                                ? `<div style="font-size:10.5px; color:#15803d; font-weight:700; margin-top:2px;">✅ Responded</div>`
+                                : workerResp.isUnresponsive
+                                    ? `<div style="margin-top:3px;"><span class="escalation-tag">🚨 No Response (${workerResp.elapsedHours}h)</span></div>
+                                       <button type="button" class="btn-voice-play" style="margin-top:4px; padding:3px 7px; font-size:10.5px; background:#ea580c;" onclick="remindUnresponsiveWorker('${escapeHTML(c.complaint_number)}')">🔔 Remind Worker</button>`
+                                    : (status === 'assigned' ? `<div style="font-size:10.5px; color:#d97706; font-weight:700; margin-top:2px;">⏳ Awaiting Worker Response</div>` : '')
+                           }`
                         : '<span style="color:#ea580c; font-weight:700; font-size:12px;">Unassigned ⚠️</span>'
                     }
                 </td>
@@ -1855,6 +2038,8 @@ async function executeWorkerAssignment() {
     const workerName = selectedOption?.dataset.name || "Municipal Worker";
     const domain = selectedOption?.dataset.domain || "Municipal Services";
     const note = (document.getElementById("adminWorkerDirective")?.value || "").trim();
+    const resDaysVal = document.getElementById("assignResolutionDays")?.value || "auto";
+    const customSlaHours = resDaysVal !== "auto" && !isNaN(Number(resDaysVal)) ? Number(resDaysVal) : null;
 
     const btn = document.getElementById("confirmAssignBtn");
     const origText = btn ? btn.textContent : "";
@@ -1871,7 +2056,8 @@ async function executeWorkerAssignment() {
                 worker_name: workerName,
                 worker_phone: workerPhone,
                 domain: domain,
-                note: note
+                note: note,
+                sla_hours: customSlaHours
             })
         });
 
@@ -1886,12 +2072,20 @@ async function executeWorkerAssignment() {
     }
 
     // Update in currentAdminComplaints
+    const nowIso = new Date().toISOString();
     const cached = currentAdminComplaints.find(c => c.complaint_number === compNum);
     if (cached) {
         cached.status = "assigned";
         cached.admin_approved = true;
         cached.assigned_worker_name = workerName;
         cached.assigned_worker_phone = workerPhone;
+        cached.assigned_at = nowIso;
+        cached.worker_acknowledged_at = null;
+        cached.escalated_to_admin = false;
+        if (customSlaHours) {
+            cached.sla_hours = customSlaHours;
+            cached.sla_deadline = new Date(Date.now() + customSlaHours * 3600000).toISOString();
+        }
         cached.admin_notes = note;
     }
 
@@ -1907,6 +2101,13 @@ async function executeWorkerAssignment() {
         comp.admin_approved = true;
         comp.assigned_worker_name = workerName;
         comp.assigned_worker_phone = workerPhone;
+        comp.assigned_at = nowIso;
+        comp.worker_acknowledged_at = null;
+        comp.escalated_to_admin = false;
+        if (customSlaHours) {
+            comp.sla_hours = customSlaHours;
+            comp.sla_deadline = new Date(Date.now() + customSlaHours * 3600000).toISOString();
+        }
         comp.admin_notes = note;
         comp.history = comp.history || [];
         comp.history.push({
@@ -1995,6 +2196,8 @@ async function adminSetStatus(compNum, newStatus) {
    VIEW 3: WORKER TASK PORTAL (WORKER-ONLY ACCESS)
 ========================================================= */
 
+let currentWorkerTasks = [];
+
 async function loadWorkerDashboard() {
     let tasks = [];
 
@@ -2012,6 +2215,9 @@ async function loadWorkerDashboard() {
         const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
         tasks = local.filter(c => c.assigned_worker_phone === currentUser.phone || ["assigned", "in_progress"].includes(c.status));
     }
+
+    currentWorkerTasks = tasks;
+    updateWorkerVoiceBanner(tasks);
 
     const badge = document.getElementById("workerTaskCountBadge");
     const container = document.getElementById("workerTaskList");
@@ -2033,9 +2239,11 @@ async function loadWorkerDashboard() {
     container.innerHTML = tasks.map(t => {
         const sla = getSLAInfo(t);
         const reportedTime = formatDateTime(t.created_at);
+        const assignedTime = t.assigned_at ? formatDateTime(t.assigned_at) : (t.updated_at ? formatDateTime(t.updated_at) : reportedTime);
+        const resp = getWorkerResponseStatus(t);
 
         return `
-        <div class="worker-task-card">
+        <div class="worker-task-card" style="${resp.isUnresponsive ? 'border:2px solid #f87171;' : ''}">
             <div>
                 <div class="worker-task-header">
                     <div>
@@ -2052,22 +2260,37 @@ async function loadWorkerDashboard() {
                 <div class="worker-task-meta">
                     <div><strong>🏛️ City:</strong> ${escapeHTML(t.city || t.municipality_name || "Barshi")}</div>
                     <div><strong>📍 Location:</strong> ${escapeHTML(t.address || "Location captured")}</div>
-                    <div><strong>📅 Reported:</strong> ${reportedTime}</div>
-                    <div><strong>🚨 Urgency:</strong> <span class="ai-priority-badge priority-${t.priority}">${escapeHTML(t.priority)}</span></div>
-                    <div><strong>⏱️ Resolution SLA:</strong> <span class="${sla.badgeClass}">${sla.text}</span></div>
-                    ${(t.latitude && t.longitude) ? `
-                        <div style="margin-top:6px;">
+                    <div><strong>📅 Date of Complaint:</strong> ${reportedTime}</div>
+                    <div><strong>🗓️ Assigned Date:</strong> ${assignedTime}</div>
+                    ${t.status === "resolved" ? `<div style="color:#15803d;"><strong>✅ Resolved Date:</strong> ${formatDateTime(t.resolved_at || t.updated_at)}</div>` : ''}
+                    <div><strong>🚨 Urgency:</strong> <span class="ai-priority-badge priority-${t.priority}">${escapeHTML(t.priority)} (${sla.slaTargetLabel})</span></div>
+                    <div><strong>⏱️ Timer (Days/Hours):</strong> <span class="${sla.badgeClass}">${sla.text}</span></div>
+                    ${resp.isUnresponsive ? `
+                        <div style="margin-top:4px;"><span class="escalation-tag">🚨 Escalated to Admin: Response Overdue (${resp.elapsedHours}h)</span></div>
+                    ` : (t.worker_acknowledged_at ? `
+                        <div style="margin-top:4px; color:#15803d; font-size:11.5px; font-weight:700;">✅ Acknowledged on ${formatDateTime(t.worker_acknowledged_at)}</div>
+                    ` : '')}
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                        ${(t.latitude && t.longitude) ? `
                             <a href="https://www.google.com/maps/search/?api=1&query=${t.latitude},${t.longitude}" target="_blank" class="btn-maps-link">
                                 📍 Navigate with Google Maps
                             </a>
-                        </div>
-                    ` : ''}
-                    ${t.admin_notes ? `<div style="color:#166534; margin-top:4px;"><strong>Admin Directive:</strong> ${escapeHTML(t.admin_notes)}</div>` : ''}
+                        ` : ''}
+                        <button type="button" class="btn-maps-link" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe; cursor:pointer;" onclick="speakSingleTaskVoice('${escapeHTML(t.complaint_number)}')">
+                            🔊 Voice Alert
+                        </button>
+                    </div>
+                    ${t.admin_notes ? `<div style="color:#166534; margin-top:6px;"><strong>Admin Directive:</strong> ${escapeHTML(t.admin_notes)}</div>` : ''}
                 </div>
             </div>
 
             <div class="worker-task-actions">
                 ${t.status === "assigned" ? `
+                    ${!t.worker_acknowledged_at ? `
+                        <button type="button" class="btn-acknowledge" onclick="acknowledgeWorkerTask('${escapeHTML(t.complaint_number)}')">
+                            ✋ Acknowledge & Respond (Stop Admin Alert)
+                        </button>
+                    ` : ''}
                     <button type="button" class="btn-worker-start" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'in_progress')">
                         🛠️ Start Work (In Progress)
                     </button>
@@ -2097,6 +2320,109 @@ async function loadWorkerDashboard() {
     }).join("");
 }
 
+function updateWorkerVoiceBanner(tasks) {
+    const banner = document.getElementById("workerVoiceAlertBanner");
+    const titleEl = document.getElementById("workerVoiceTitle");
+    const subEl = document.getElementById("workerVoiceSubtitle");
+    const muteBtn = document.getElementById("btnToggleWorkerMute");
+    if (!banner) return;
+
+    if (muteBtn) muteBtn.textContent = workerVoiceMuted ? "🔇 Sound: OFF" : "🔔 Sound: ON";
+
+    const active = (tasks || []).filter(t => t.status !== "resolved");
+    if (active.length === 0) {
+        banner.classList.add("hidden");
+        return;
+    }
+
+    const unacked = active.filter(t => t.status === "assigned" && !t.worker_acknowledged_at);
+    const urgentCount = active.filter(t => t.priority === "urgent").length;
+
+    banner.classList.remove("hidden");
+    banner.classList.toggle("urgent-voice", urgentCount > 0 || unacked.length > 0);
+
+    if (titleEl) {
+        titleEl.textContent = unacked.length > 0
+            ? `🔔 ${unacked.length} Task${unacked.length > 1 ? 's' : ''} Awaiting Your Response!`
+            : `👷 ${active.length} Active Municipal Task${active.length > 1 ? 's' : ''}`;
+    }
+    if (subEl) {
+        subEl.textContent = urgentCount > 0
+            ? `🚨 ${urgentCount} URGENT issue(s) assigned! Please acknowledge or start work immediately to avoid Admin escalation.`
+            : `Click "Play Voice Message" to hear task details, location, and remaining SLA time.`;
+    }
+
+    const speakKey = active.map(t => `${t.complaint_number}:${t.status}:${Boolean(t.worker_acknowledged_at)}`).join("|");
+    if (unacked.length > 0 && speakKey !== lastSpokenWorkerKey) {
+        lastSpokenWorkerKey = speakKey;
+        playWorkerVoiceAlerts(false);
+    }
+}
+
+function playWorkerVoiceAlerts(forcePlay = false) {
+    const active = (currentWorkerTasks || []).filter(t => t.status !== "resolved");
+    if (active.length === 0) {
+        if (forcePlay) showToast("No active tasks to announce.", "info");
+        return;
+    }
+    const priorityTask = active.find(t => t.priority === "urgent") || active[0];
+    const sla = getSLAInfo(priorityTask);
+    const msg = `Attention Municipal Worker ${currentUser?.name || ''}. You have ${active.length} active task. ${priorityTask.priority === 'urgent' ? 'Urgent' : 'Priority'} complaint ${priorityTask.complaint_number} for ${priorityTask.category} at ${priorityTask.address || priorityTask.city}. Time status: ${sla.text.replace(/[^\w\s:]/g, '')}. Please acknowledge and respond.`;
+    const spoken = speakVoiceMessage(msg);
+    if (forcePlay && !spoken) {
+        showToast(workerVoiceMuted ? "Voice sound is muted. Click Sound: OFF to enable." : "Voice speech not supported in this browser.", "info");
+    }
+}
+
+function speakSingleTaskVoice(compNum) {
+    const t = (currentWorkerTasks || []).find(item => item.complaint_number === compNum);
+    if (!t) return;
+    const sla = getSLAInfo(t);
+    const msg = `Complaint ${t.complaint_number}. Category: ${t.category}. Priority: ${t.priority}. Location: ${t.address || t.city}. Problem: ${t.description}. Remaining SLA: ${sla.text.replace(/[^\w\s:]/g, '')}.`;
+    if (workerVoiceMuted) toggleWorkerVoiceMute();
+    speakVoiceMessage(msg);
+}
+
+async function acknowledgeWorkerTask(compNum) {
+    const nowIso = new Date().toISOString();
+    try {
+        await fetch(`${API}/worker/tasks/${encodeURIComponent(compNum)}/acknowledge`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ worker_name: currentUser.name })
+        });
+    } catch {
+        // Fallback
+    }
+
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number === compNum);
+    if (comp) {
+        comp.worker_acknowledged_at = nowIso;
+        comp.escalated_to_admin = false;
+        comp.history = comp.history || [];
+        comp.history.push({
+            status: comp.status,
+            changed_by: `Worker: ${currentUser.name}`,
+            comment: "Worker acknowledged task assignment and confirmed response.",
+            time: nowIso
+        });
+        localStorage.setItem("civiccare_complaints", JSON.stringify(local));
+    }
+
+    addLocalNotification({
+        target_role: "admin",
+        title: `✋ Worker Responded: ${compNum}`,
+        message: `${currentUser.name} acknowledged task ${compNum} and is proceeding to site.`,
+        type: "worker_acknowledged",
+        complaint_number: compNum
+    });
+
+    showToast(`Task ${compNum} acknowledged! Admin notified ✋`, "success");
+    loadWorkerDashboard();
+    fetchNotifications();
+}
+
 async function updateWorkerJobStatus(compNum, newStatus) {
     const note = newStatus === "resolved"
         ? "Work completed on-site by field worker. Problem verified fixed."
@@ -2124,9 +2450,12 @@ async function updateWorkerJobStatus(compNum, newStatus) {
     }
 
     // Update in currentAdminComplaints
+    const nowAck = new Date().toISOString();
     const cached = currentAdminComplaints.find(c => c.complaint_number === compNum);
     if (cached) {
         cached.status = newStatus;
+        cached.worker_acknowledged_at = cached.worker_acknowledged_at || nowAck;
+        cached.escalated_to_admin = false;
     }
 
     // Update Local Storage
@@ -2134,6 +2463,8 @@ async function updateWorkerJobStatus(compNum, newStatus) {
     const comp = local.find(c => c.complaint_number === compNum);
     if (comp) {
         comp.status = newStatus;
+        comp.worker_acknowledged_at = comp.worker_acknowledged_at || nowAck;
+        comp.escalated_to_admin = false;
         comp.history = comp.history || [];
         comp.history.push({
             status: newStatus,
@@ -2227,8 +2558,9 @@ function renderTrackResult(c, container) {
 
     const sla = getSLAInfo(c);
     const reportedDate = formatDateTime(c.created_at);
+    const assignedDate = c.assigned_at ? formatDateTime(c.assigned_at) : null;
     const deadlineDate = formatDateTime(c.sla_deadline || (c.created_at ? new Date(Date.parse(c.created_at) + (c.sla_hours || 48) * 3600000).toISOString() : null));
-    const resolvedDate = c.resolved_at ? formatDateTime(c.resolved_at) : null;
+    const resolvedDate = status === "resolved" ? formatDateTime(c.resolved_at || c.updated_at) : (c.resolved_at ? formatDateTime(c.resolved_at) : null);
 
     container.innerHTML = `
         <div class="track-head">
@@ -2272,6 +2604,12 @@ function renderTrackResult(c, container) {
                     <span style="color:#64748b; font-size:11px; display:block;">🎯 Target Resolution Deadline</span>
                     <strong style="color:#0f172a;">${deadlineDate}</strong>
                 </div>
+                ${assignedDate ? `
+                    <div>
+                        <span style="color:#64748b; font-size:11px; display:block;">🗓️ Worker Assigned Date</span>
+                        <strong style="color:#047857;">${assignedDate}</strong>
+                    </div>
+                ` : ''}
                 ${resolvedDate ? `
                     <div style="grid-column: 1 / -1; margin-top:4px; padding-top:8px; border-top:1px dashed #86efac;">
                         <span style="color:#166534; font-weight:800;">✅ Officially Resolved On: ${resolvedDate}</span>
@@ -2374,6 +2712,7 @@ function renderTrackResult(c, container) {
         </div>
     `;
 }
+
 
 /* =========================================================
    LOGIN & ROLE AUTHENTICATION
@@ -3534,3 +3873,12 @@ function generateReceiptHTML(c) {
         </div>
     `;
 }
+
+// Live SLA countdown & escalation auto-refresh (every 60 seconds)
+setInterval(() => {
+    const dash = document.getElementById("dashboardView");
+    if (!dash || dash.classList.contains("hidden")) return;
+    if (currentUser?.role === "admin") loadAdminDashboard();
+    else if (currentUser?.role === "worker") loadWorkerDashboard();
+    else loadCitizenDashboard();
+}, 60000);

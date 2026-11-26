@@ -199,6 +199,9 @@ const memoryStore = {
             admin_notes: null,
             assigned_worker_name: null,
             assigned_worker_phone: null,
+            assigned_at: null,
+            worker_acknowledged_at: null,
+            escalated_to_admin: false,
             sla_hours: 48,
             sla_deadline: new Date(Date.now() - 3600000 * 2 + 48 * 3600000).toISOString(),
             resolved_at: null,
@@ -232,6 +235,9 @@ const memoryStore = {
             admin_notes: "Approved by Admin. Assigned to Suresh Patil (Road Maintenance Crew).",
             assigned_worker_name: "Suresh Patil",
             assigned_worker_phone: "9822222222",
+            assigned_at: new Date(Date.now() - 3600000 * 10).toISOString(),
+            worker_acknowledged_at: null,
+            escalated_to_admin: true,
             sla_hours: 24,
             sla_deadline: new Date(Date.now() - 3600000 * 18 + 24 * 3600000).toISOString(),
             resolved_at: null,
@@ -267,6 +273,9 @@ const memoryStore = {
             admin_notes: "Approved and assigned to Amit Sharma (Electrical Team).",
             assigned_worker_name: "Amit Sharma",
             assigned_worker_phone: "9833333333",
+            assigned_at: new Date(Date.now() - 3600000 * 12).toISOString(),
+            worker_acknowledged_at: new Date(Date.now() - 3600000 * 4).toISOString(),
+            escalated_to_admin: false,
             sla_hours: 72,
             sla_deadline: new Date(Date.now() - 3600000 * 36 + 72 * 3600000).toISOString(),
             resolved_at: null,
@@ -303,6 +312,9 @@ const memoryStore = {
             admin_notes: "Suction machine dispatched. Chamber desilted and cleaned.",
             assigned_worker_name: "Ganesh Kale",
             assigned_worker_phone: "9855555555",
+            assigned_at: new Date(Date.now() - 3600000 * 30).toISOString(),
+            worker_acknowledged_at: new Date(Date.now() - 3600000 * 10).toISOString(),
+            escalated_to_admin: false,
             sla_hours: 48,
             sla_deadline: new Date(Date.now() - 3600000 * 60 + 48 * 3600000).toISOString(),
             resolved_at: new Date(Date.now() - 3600000 * 1).toISOString(),
@@ -980,6 +992,8 @@ app.get("/api/complaints", (req, res) => {
             priority: pr,
             sla_hours: slaH,
             sla_deadline: slaD,
+            assigned_at: c.assigned_at || null,
+            worker_acknowledged_at: c.worker_acknowledged_at || null,
             resolved_at: c.resolved_at || null,
             resolution_photo_url: c.resolution_photo_url || null,
             rating: c.rating || null,
@@ -1025,6 +1039,24 @@ app.get("/api/complaints/:complaintNumber", (req, res) => {
 app.get("/api/admin/complaints", (req, res) => {
     const { city, status, category, search } = req.query;
 
+    // Auto-check worker non-response escalation based on urgency
+    memoryStore.complaints.forEach(c => {
+        if (c.status === "assigned" && c.assigned_worker_name && !c.worker_acknowledged_at && c.assigned_at) {
+            const elapsedHrs = (Date.now() - Date.parse(c.assigned_at)) / 3600000;
+            const thresholdHrs = c.priority === "urgent" ? 2 : c.priority === "high" ? 6 : 12;
+            if (elapsedHrs >= thresholdHrs && !c.escalated_to_admin) {
+                c.escalated_to_admin = true;
+                createNotification({
+                    target_role: "admin",
+                    title: `🚨 Worker Non-Response Escalation: ${c.complaint_number}`,
+                    message: `Worker ${c.assigned_worker_name} (${c.assigned_worker_phone || ''}) has NOT responded for ${Math.floor(elapsedHrs)}h on ${c.priority.toUpperCase()} complaint ${c.complaint_number}.`,
+                    type: "worker_no_response",
+                    complaint_number: c.complaint_number
+                });
+            }
+        }
+    });
+
     let complaints = [...memoryStore.complaints];
 
     if (city && city !== "all") {
@@ -1068,7 +1100,7 @@ app.get("/api/admin/complaints", (req, res) => {
 // ADMIN APPROVE & ASSIGN WORKER ACCORDING TO DOMAIN -> NOTIFIES WORKER
 app.patch("/api/admin/complaints/:complaintNumber/assign", (req, res) => {
     const compNum = req.params.complaintNumber;
-    const { worker_name, worker_phone, domain, note } = req.body;
+    const { worker_name, worker_phone, domain, note, sla_hours } = req.body;
 
     const complaint = memoryStore.complaints.find(c => c.complaint_number === compNum);
 
@@ -1080,6 +1112,14 @@ app.patch("/api/admin/complaints/:complaintNumber/assign", (req, res) => {
     complaint.status = "assigned";
     complaint.assigned_worker_name = worker_name || "Field Officer";
     complaint.assigned_worker_phone = worker_phone || null;
+    complaint.assigned_at = new Date().toISOString();
+    complaint.worker_acknowledged_at = null;
+    complaint.escalated_to_admin = false;
+    if (sla_hours && !isNaN(Number(sla_hours))) {
+        const hrs = Number(sla_hours);
+        complaint.sla_hours = hrs;
+        complaint.sla_deadline = new Date(Date.now() + hrs * 3600000).toISOString();
+    }
     complaint.admin_notes = note || `Approved by Nagar Palika Admin. Assigned to ${complaint.assigned_worker_name} (${domain || complaint.ai_domain}).`;
     complaint.updated_at = new Date().toISOString();
 
@@ -1161,13 +1201,19 @@ app.patch("/api/admin/complaints/:complaintNumber/status", (req, res) => {
     if (status === "submitted") {
         complaint.assigned_worker_name = null;
         complaint.assigned_worker_phone = null;
+        complaint.assigned_at = null;
+        complaint.worker_acknowledged_at = null;
+        complaint.escalated_to_admin = false;
         complaint.admin_approved = false;
         complaint.resolved_at = null;
     } else if (status === "resolved") {
         complaint.admin_approved = true;
         complaint.resolved_at = new Date().toISOString();
+        if (!complaint.worker_acknowledged_at) complaint.worker_acknowledged_at = new Date().toISOString();
+        complaint.escalated_to_admin = false;
     } else {
         complaint.admin_approved = true;
+        if (status === "assigned" && !complaint.assigned_at) complaint.assigned_at = new Date().toISOString();
     }
 
     complaint.updated_at = new Date().toISOString();
@@ -1264,6 +1310,10 @@ app.patch("/api/worker/tasks/:complaintNumber/status", (req, res) => {
 
     complaint.status = status;
     complaint.updated_at = new Date().toISOString();
+    if (!complaint.worker_acknowledged_at) {
+        complaint.worker_acknowledged_at = new Date().toISOString();
+    }
+    complaint.escalated_to_admin = false;
     if (status === "resolved") {
         complaint.resolved_at = new Date().toISOString();
         if (req.body.resolution_photo_url) complaint.resolution_photo_url = req.body.resolution_photo_url;
@@ -1292,6 +1342,63 @@ app.patch("/api/worker/tasks/:complaintNumber/status", (req, res) => {
         message: `Job ${compNum} updated to ${status.replace("_", " ")}! Admin notified.`,
         complaint,
         notification: adminNotif
+    });
+});
+
+// Worker acknowledges task (prevents/clears non-response escalation to Admin)
+app.post("/api/worker/tasks/:complaintNumber/acknowledge", (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const { worker_name } = req.body;
+    const complaint = memoryStore.complaints.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    complaint.worker_acknowledged_at = new Date().toISOString();
+    complaint.escalated_to_admin = false;
+    complaint.updated_at = new Date().toISOString();
+
+    complaint.history.push({
+        status: complaint.status,
+        changed_by: worker_name || complaint.assigned_worker_name || "Field Worker",
+        comment: "Worker acknowledged task assignment and confirmed response.",
+        time: new Date().toISOString()
+    });
+
+    createNotification({
+        target_role: "admin",
+        title: `✋ Worker Responded: ${compNum}`,
+        message: `${worker_name || complaint.assigned_worker_name || "Worker"} acknowledged complaint ${compNum} and is proceeding to site.`,
+        type: "worker_acknowledged",
+        complaint_number: compNum
+    });
+
+    res.json({ success: true, complaint });
+});
+
+// Admin sends urgent voice/push reminder to unresponsive worker
+app.post("/api/admin/complaints/:complaintNumber/remind-worker", (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const complaint = memoryStore.complaints.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    complaint.last_reminded_at = new Date().toISOString();
+
+    const workerNotif = createNotification({
+        target_role: "worker",
+        target_phone: complaint.assigned_worker_phone,
+        title: `🚨 URGENT ADMIN REMINDER: ${compNum}`,
+        message: `Admin escalation reminder! Please respond immediately to ${complaint.priority.toUpperCase()} complaint ${compNum} at ${complaint.address}.`,
+        type: "admin_reminder",
+        complaint_number: compNum
+    });
+
+    res.json({
+        success: true,
+        message: `Urgent reminder sent to ${complaint.assigned_worker_name || "worker"}.`,
+        notification: workerNotif
     });
 });
 

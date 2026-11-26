@@ -528,21 +528,21 @@
                             🚨 Urgency Level & Expected Resolution SLA
                         </label>
                         <span id="slaHelpText" style="font-size: 11.5px; color: #166534; font-weight: 700; background: #dcfce7; padding: 2px 8px; border-radius: 6px;">
-                            SLA: 72h Resolution Target
+                            SLA: 3 Days (72h) Resolution Target
                         </span>
                     </div>
                     <div class="urgency-btn-group" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
                         <button type="button" class="btn-urgency-opt active" id="btnUrgNormal" onclick="selectUrgency('normal')" style="padding: 10px 8px; border: 2px solid #22c55e; background: #f0fdf4; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s;">
-                            <div style="font-size: 14px; font-weight: 800; color: #166534;">🟢 Normal</div>
-                            <div style="font-size: 11px; color: #15803d; margin-top: 2px;">72h SLA Target</div>
+                            <div style="font-size: 14px; font-weight: 800; color: #166534;">🟢 Normal (Not Serious)</div>
+                            <div style="font-size: 11px; color: #15803d; margin-top: 2px;">3 Days (72h) Allowed</div>
                         </button>
                         <button type="button" class="btn-urgency-opt" id="btnUrgHigh" onclick="selectUrgency('high')" style="padding: 10px 8px; border: 2px solid #e2e8f0; background: #fff; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s;">
-                            <div style="font-size: 14px; font-weight: 800; color: #b45309;">⚠️ High</div>
-                            <div style="font-size: 11px; color: #78350f; margin-top: 2px;">48h SLA Target</div>
+                            <div style="font-size: 14px; font-weight: 800; color: #b45309;">⚠️ High (Moderate)</div>
+                            <div style="font-size: 11px; color: #78350f; margin-top: 2px;">2 Days (48h) Allowed</div>
                         </button>
                         <button type="button" class="btn-urgency-opt" id="btnUrgUrgent" onclick="selectUrgency('urgent')" style="padding: 10px 8px; border: 2px solid #e2e8f0; background: #fff; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s;">
-                            <div style="font-size: 14px; font-weight: 800; color: #b91c1c;">🚨 Critical / Urgent</div>
-                            <div style="font-size: 11px; color: #991b1b; margin-top: 2px;">24h Priority SLA</div>
+                            <div style="font-size: 14px; font-weight: 800; color: #b91c1c;">🚨 Critical / Serious</div>
+                            <div style="font-size: 11px; color: #991b1b; margin-top: 2px;">24h (1 Day) Priority SLA</div>
                         </button>
                     </div>
                 </div>
@@ -991,6 +991,11 @@
 
             </div>
 
+            <!-- ADMIN ESCALATION ALERT BANNER (UNRESPONSIVE WORKERS) -->
+            <div id="adminEscalationBanner" class="admin-escalation-banner hidden">
+                <!-- Populated dynamically by JS when assigned workers do not respond in time -->
+            </div>
+
             <!-- ADMIN COMPLAINTS TABLE -->
             <div class="dashboard-table-card">
 
@@ -1037,6 +1042,25 @@
                     <h3 id="workerNameHeader">Ramesh Pawar</h3>
                     <p id="workerDomainHeader">Sanitation & Solid Waste Department</p>
                     <span class="worker-badge">🟢 On Duty • Ready for Tasks</span>
+                </div>
+            </div>
+
+            <!-- WORKER VOICE & NOTIFICATION ALERT BANNER -->
+            <div id="workerVoiceAlertBanner" class="worker-voice-banner hidden">
+                <div class="worker-voice-left">
+                    <span class="voice-pulse-icon">🔊</span>
+                    <div>
+                        <strong id="workerVoiceTitle">New Municipal Task Alert</strong>
+                        <p id="workerVoiceSubtitle">You have pending tasks requiring acknowledgement.</p>
+                    </div>
+                </div>
+                <div class="worker-voice-actions">
+                    <button type="button" class="btn-voice-play" id="btnPlayWorkerVoice" onclick="playWorkerVoiceAlerts(true)">
+                        🔊 Play Voice Message
+                    </button>
+                    <button type="button" class="btn-voice-mute" id="btnToggleWorkerMute" onclick="toggleWorkerVoiceMute()">
+                        🔔 Sound: ON
+                    </button>
                 </div>
             </div>
 
@@ -1087,6 +1111,15 @@
         <label class="input-label" for="workerSelectDropdown">Select Municipal Worker</label>
         <select id="workerSelectDropdown" class="city-dropdown" style="margin-bottom:14px;">
             <!-- Populated dynamically based on domain -->
+        </select>
+
+        <label class="input-label" for="assignResolutionDays">⏱️ Resolution Time Allowed (Days / SLA)</label>
+        <select id="assignResolutionDays" class="city-dropdown" style="margin-bottom:14px;">
+            <option value="auto">Auto (Based on Complaint Urgency)</option>
+            <option value="24">1 Day (24 Hours) — Serious / Urgent</option>
+            <option value="48">2 Days (48 Hours) — Moderate Issue</option>
+            <option value="72">3 Days (72 Hours) — Not Serious / Normal</option>
+            <option value="120">5 Days (120 Hours) — Minor / Scheduled Work</option>
         </select>
 
         <label class="input-label" for="adminWorkerDirective">Admin Directive to Worker</label>
