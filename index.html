@@ -521,6 +521,32 @@
                     </p>
                 </div>
 
+                <!-- URGENCY & RESOLUTION SLA SELECTOR -->
+                <div class="urgency-selector-wrapper" style="margin-top: 18px; padding: 14px 16px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+                        <label class="input-label" style="margin: 0; font-weight: 700; font-size: 13.5px; color: var(--navy);">
+                            🚨 Urgency Level & Expected Resolution SLA
+                        </label>
+                        <span id="slaHelpText" style="font-size: 11.5px; color: #166534; font-weight: 700; background: #dcfce7; padding: 2px 8px; border-radius: 6px;">
+                            SLA: 72h Resolution Target
+                        </span>
+                    </div>
+                    <div class="urgency-btn-group" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
+                        <button type="button" class="btn-urgency-opt active" id="btnUrgNormal" onclick="selectUrgency('normal')" style="padding: 10px 8px; border: 2px solid #22c55e; background: #f0fdf4; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s;">
+                            <div style="font-size: 14px; font-weight: 800; color: #166534;">🟢 Normal</div>
+                            <div style="font-size: 11px; color: #15803d; margin-top: 2px;">72h SLA Target</div>
+                        </button>
+                        <button type="button" class="btn-urgency-opt" id="btnUrgHigh" onclick="selectUrgency('high')" style="padding: 10px 8px; border: 2px solid #e2e8f0; background: #fff; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s;">
+                            <div style="font-size: 14px; font-weight: 800; color: #b45309;">⚠️ High</div>
+                            <div style="font-size: 11px; color: #78350f; margin-top: 2px;">48h SLA Target</div>
+                        </button>
+                        <button type="button" class="btn-urgency-opt" id="btnUrgUrgent" onclick="selectUrgency('urgent')" style="padding: 10px 8px; border: 2px solid #e2e8f0; background: #fff; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s;">
+                            <div style="font-size: 14px; font-weight: 800; color: #b91c1c;">🚨 Critical / Urgent</div>
+                            <div style="font-size: 11px; color: #991b1b; margin-top: 2px;">24h Priority SLA</div>
+                        </button>
+                    </div>
+                </div>
+
             </div>
 
 
@@ -940,6 +966,7 @@
                             <button type="button" class="chip-filter" data-status="assigned" onclick="setAdminStatusFilter('assigned')">Assigned 👷</button>
                             <button type="button" class="chip-filter" data-status="in_progress" onclick="setAdminStatusFilter('in_progress')">In Progress 🔧</button>
                             <button type="button" class="chip-filter" data-status="resolved" onclick="setAdminStatusFilter('resolved')">Resolved ✅</button>
+                            <button type="button" class="chip-filter chip-urgent-toggle" id="btnAdminUrgentFilter" onclick="toggleAdminUrgentFilter()" title="Sort Critical & Urgent Complaints to top">🚨 Urgent First</button>
                         </div>
                     </div>
 
@@ -1201,6 +1228,65 @@
 
     </div>
 
+</div>
+
+
+<!-- =====================================================
+     RESOLVE TASK MODAL (WITH AFTER-PHOTO PROOF)
+===================================================== -->
+<div id="resolveTaskModal" class="modal hidden">
+    <div class="modal-card" style="max-width: 480px; text-align: left;">
+        <button class="modal-close" onclick="closeResolveTaskModal()">×</button>
+        <div class="modal-icon" style="background: #dcfce7; color: #16a34a;">✅</div>
+        <h2 style="text-align: center; margin-bottom: 4px;">Mark as Resolved</h2>
+        <p style="text-align: center; color: #64748b; font-size: 13px; margin-bottom: 16px;">
+            Attach photographic proof of completed repair work (After-Photo)
+        </p>
+        
+        <input type="hidden" id="resolveModalCompNum" value="">
+        <input type="hidden" id="resolveModalRole" value="worker">
+
+        <label class="input-label">📸 Work Completion Proof (After-Photo)</label>
+        <div style="border: 2px dashed #cbd5e1; border-radius: 10px; padding: 14px; text-align: center; background: #f8fafc; margin-bottom: 12px;">
+            <input type="file" id="resolvePhotoFile" accept="image/*" capture="environment" style="display: none;" onchange="handleResolvePhotoSelected(this)">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('resolvePhotoFile').click()" style="padding: 7px 15px; font-size: 12.5px;">
+                📷 Take / Upload After-Photo
+            </button>
+            <div id="resolvePhotoPreviewBox" style="margin-top: 10px; display: none;">
+                <img id="resolvePhotoPreview" alt="After Photo" style="max-height: 130px; border-radius: 8px; border: 1px solid #cbd5e1;">
+            </div>
+            <div id="resolvePhotoName" style="font-size: 11.5px; color: #64748b; margin-top: 5px;">Optional but recommended for official verification</div>
+        </div>
+
+        <label class="input-label" for="resolveWorkNote">Resolution Summary / Work Details</label>
+        <textarea id="resolveWorkNote" placeholder="Example: Pothole filled with fresh asphalt and leveled, or Waste containers cleared & area disinfected." style="min-height: 75px;"></textarea>
+
+        <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px;">
+            <button type="button" class="btn btn-secondary" onclick="closeResolveTaskModal()">Cancel</button>
+            <button type="button" class="btn btn-primary" id="btnConfirmResolveTask" onclick="submitTaskResolution()" style="background: #16a34a;">
+                ✅ Confirm & Resolve
+            </button>
+        </div>
+    </div>
+</div>
+
+
+<!-- =====================================================
+     OFFICIAL COMPLAINT RECEIPT MODAL (PRINTABLE / PDF)
+===================================================== -->
+<div id="receiptModal" class="modal hidden">
+    <div class="modal-card receipt-modal-card" style="max-width: 650px; text-align: left; padding: 25px;">
+        <button class="modal-close" onclick="closeReceiptModal()">×</button>
+        <div id="receiptPrintableArea">
+            <!-- Populated dynamically -->
+        </div>
+        <div class="receipt-action-buttons" style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
+            <button type="button" class="btn btn-secondary" onclick="closeReceiptModal()">Close</button>
+            <button type="button" class="btn btn-primary" onclick="printReceiptDirectly()" style="background: #0f172a; display: inline-flex; align-items: center; gap: 6px;">
+                🖨️ Print / Save as PDF
+            </button>
+        </div>
+    </div>
 </div>
 
 

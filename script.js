@@ -205,6 +205,11 @@ let currentUser = {
 let adminStatusFilter = "all";
 let adminCityFilter = "all";
 let adminSearchQuery = "";
+let adminUrgentFirst = false;
+
+// Form State
+let selectedPriority = "normal"; // "normal" (72h), "high" (48h), "urgent" (24h)
+let selectedResolvePhotoFile = null;
 
 // Assign Modal Context
 let pendingAssignComplaintNum = null;
@@ -253,6 +258,122 @@ const domainMap = {
     "Drainage": "Drainage & Sewage Management",
     "Other": "Public Health & City Administration"
 };
+
+/* =========================================================
+   DATES, TIMELINES & SLA HELPERS
+========================================================= */
+
+function formatDateTime(isoString) {
+    if (!isoString) return "-";
+    try {
+        const d = new Date(isoString);
+        if (isNaN(d.getTime())) return isoString;
+        return d.toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true
+        });
+    } catch {
+        return isoString;
+    }
+}
+
+function formatRelativeTime(isoString) {
+    if (!isoString) return "";
+    try {
+        const d = new Date(isoString);
+        const diffMs = Date.now() - d.getTime();
+        const mins = Math.floor(diffMs / 60000);
+        if (mins < 1) return "Just now";
+        if (mins < 60) return `${mins}m ago`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 24) return `${hrs}h ago`;
+        const days = Math.floor(hrs / 24);
+        if (days === 1) return "Yesterday";
+        if (days < 7) return `${days}d ago`;
+        return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    } catch {
+        return "";
+    }
+}
+
+function getSLAInfo(complaint) {
+    const pr = complaint.priority || "normal";
+    const slaHours = complaint.sla_hours || (pr === "urgent" ? 24 : pr === "high" ? 48 : 72);
+    const createdTime = complaint.created_at ? new Date(complaint.created_at).getTime() : Date.now();
+    const deadlineTime = complaint.sla_deadline ? new Date(complaint.sla_deadline).getTime() : (createdTime + slaHours * 3600000);
+
+    if (complaint.status === "resolved") {
+        const resolvedTime = complaint.resolved_at ? new Date(complaint.resolved_at).getTime() : Date.now();
+        const tookHours = Math.max(1, Math.round((resolvedTime - createdTime) / 3600000));
+        return {
+            text: `✅ Resolved in ${tookHours}h`,
+            badgeClass: "sla-badge sla-resolved",
+            isResolved: true,
+            isOverdue: false,
+            tookHours: tookHours
+        };
+    }
+
+    const now = Date.now();
+    const diffMs = deadlineTime - now;
+
+    if (diffMs > 0) {
+        const hrs = Math.floor(diffMs / 3600000);
+        const mins = Math.floor((diffMs % 3600000) / 60000);
+        return {
+            text: `⏱️ ${hrs}h ${mins}m left`,
+            badgeClass: "sla-badge sla-ok",
+            isResolved: false,
+            isOverdue: false
+        };
+    } else {
+        const overdueHours = Math.max(1, Math.floor(Math.abs(diffMs) / 3600000));
+        return {
+            text: `⚠️ Overdue by ${overdueHours}h (Escalated)`,
+            badgeClass: "sla-badge sla-overdue",
+            isResolved: false,
+            isOverdue: true
+        };
+    }
+}
+
+function selectUrgency(priority) {
+    const valid = ["normal", "high", "urgent"].includes(priority) ? priority : "normal";
+    selectedPriority = valid;
+
+    const btnNormal = document.getElementById("btnUrgNormal");
+    const btnHigh = document.getElementById("btnUrgHigh");
+    const btnUrgent = document.getElementById("btnUrgUrgent");
+    const helpText = document.getElementById("slaHelpText");
+
+    const buttons = [
+        { el: btnNormal, key: "normal", color: "#22c55e", bg: "#f0fdf4", sla: "SLA: 72h Resolution Target" },
+        { el: btnHigh, key: "high", color: "#f59e0b", bg: "#fffbeb", sla: "SLA: 48h Resolution Target" },
+        { el: btnUrgent, key: "urgent", color: "#ef4444", bg: "#fef2f2", sla: "🚨 Priority SLA: 24h Emergency Target" }
+    ];
+
+    buttons.forEach(b => {
+        if (!b.el) return;
+        if (b.key === valid) {
+            b.el.classList.add("active");
+            b.el.style.border = `2px solid ${b.color}`;
+            b.el.style.background = b.bg;
+            if (helpText) {
+                helpText.textContent = b.sla;
+                helpText.style.color = b.color === "#ef4444" ? "#b91c1c" : b.color === "#f59e0b" ? "#b45309" : "#166534";
+                helpText.style.background = b.bg;
+            }
+        } else {
+            b.el.classList.remove("active");
+            b.el.style.border = "2px solid #e2e8f0";
+            b.el.style.background = "#fff";
+        }
+    });
+}
 
 /* =========================================================
    INITIALIZATION
@@ -801,6 +922,7 @@ function displayAIPrediction(ai, showAlert = true) {
     if (!box) return;
 
     selectCategoryCard(ai.category);
+    selectUrgency(ai.priority || "normal");
 
     if (catElem) catElem.textContent = `${emojiMap[ai.category] || "📢"} ${ai.category}`;
     if (domainElem) domainElem.textContent = ai.domain;
@@ -887,6 +1009,7 @@ async function submitComplaint() {
 
     const ai = localAIClassifier(description);
 
+    const chosenPriority = selectedPriority || ai.priority || "normal";
     const formData = new FormData();
     formData.append("municipality_id", selectedCity);
     formData.append("category", selectedCategory);
@@ -895,7 +1018,7 @@ async function submitComplaint() {
     formData.append("is_anonymous", isAnonymous);
     formData.append("citizen_name", citizenName);
     formData.append("citizen_phone", citizenPhone || "");
-    formData.append("priority", ai.priority);
+    formData.append("priority", chosenPriority);
 
     if (gps) {
         formData.append("latitude", gps.lat);
@@ -963,6 +1086,11 @@ function createLocalComplaint(description, address, citizenName, citizenPhone, a
     const complaintNumber = "CC-" + Math.floor(10000000 + Math.random() * 90000000);
     const complaints = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
 
+    const pr = selectedPriority || ai.priority || "normal";
+    const slaHours = pr === "urgent" ? 24 : pr === "high" ? 48 : 72;
+    const createdAt = new Date().toISOString();
+    const slaDeadline = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+
     const newComp = {
         complaint_number: complaintNumber,
         is_anonymous: !!isAnonymous,
@@ -976,7 +1104,13 @@ function createLocalComplaint(description, address, citizenName, citizenPhone, a
         latitude: gps ? gps.lat : 18.2333,
         longitude: gps ? gps.lng : 75.6948,
         status: "submitted",
-        priority: ai.priority,
+        priority: pr,
+        sla_hours: slaHours,
+        sla_deadline: slaDeadline,
+        resolved_at: null,
+        resolution_photo_url: null,
+        rating: null,
+        feedback: null,
         ai_category: ai.category,
         ai_domain: ai.domain,
         ai_confidence: ai.confidence,
@@ -984,13 +1118,13 @@ function createLocalComplaint(description, address, citizenName, citizenPhone, a
         admin_notes: null,
         assigned_worker_name: null,
         assigned_worker_phone: null,
-        created_at: new Date().toISOString(),
+        created_at: createdAt,
         history: [
             {
                 status: "submitted",
                 changed_by: isAnonymous ? "Anonymous Citizen" : "Citizen",
                 comment: `Submitted in ${selectedCity}. AI auto-assigned to ${ai.domain}`,
-                time: new Date().toISOString()
+                time: createdAt
             }
         ]
     };
@@ -1025,17 +1159,26 @@ function showComplaintSuccess(complaintNumber, cityName, domainName) {
             <strong style="font-size:24px; color:#ff7043; letter-spacing:1px;">${escapeHTML(complaintNumber)}</strong>
         </div>
 
-        <button
-            type="button"
-            onclick="
-                document.getElementById('trackId').value = '${escapeHTML(complaintNumber)}';
-                goToTrack();
-                trackComplaint();
-            "
-            style="border:0; padding:12px 20px; border-radius:12px; background:#4f46e5; color:white; font-weight:900; cursor:pointer;"
-        >
-            🔎 Track Complaint Live
-        </button>
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:14px;">
+            <button
+                type="button"
+                onclick="
+                    document.getElementById('trackId').value = '${escapeHTML(complaintNumber)}';
+                    goToTrack();
+                    trackComplaint();
+                "
+                style="border:0; padding:12px 20px; border-radius:12px; background:#4f46e5; color:white; font-weight:800; cursor:pointer;"
+            >
+                🔎 Track Complaint Live
+            </button>
+            <button
+                type="button"
+                onclick="printComplaintReceipt('${escapeHTML(complaintNumber)}')"
+                style="border:0; padding:12px 20px; border-radius:12px; background:#0f172a; color:white; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:6px;"
+            >
+                📄 Download Official Receipt (PDF)
+            </button>
+        </div>
     `;
 
     box.classList.remove("hidden");
@@ -1306,6 +1449,8 @@ async function loadCitizenDashboard() {
         const status = c.status || "submitted";
         const domain = c.ai_domain || domainMap[c.category] || "Municipal Services";
         const isUrgent = c.priority === "urgent";
+        const sla = getSLAInfo(c);
+        const relTime = formatRelativeTime(c.created_at);
 
         const priorityBadge = isUrgent
             ? `<span class="ai-priority-badge priority-urgent" style="font-size:11px; padding:4px 8px; font-weight:900; background:#fee2e2; color:#b91c1c; border-radius:6px; display:inline-flex; align-items:center; gap:2px;">🚨 URGENT</span>`
@@ -1317,6 +1462,7 @@ async function loadCitizenDashboard() {
             <tr style="${isUrgent ? 'background:rgba(239, 68, 68, 0.04);' : ''}">
                 <td>
                     <strong style="color:var(--navy, #1e293b); font-size:13.5px; font-family:monospace; letter-spacing:0.5px;">${escapeHTML(c.complaint_number)}</strong>
+                    <div style="font-size:11px; color:#64748b; margin-top:3px;">📅 ${relTime || 'Recently'}</div>
                 </td>
                 <td>
                     <div style="font-weight:700; color:var(--navy, #1e293b);">${escapeHTML(c.city || c.municipality_name || "Barshi")}</div>
@@ -1331,11 +1477,15 @@ async function loadCitizenDashboard() {
                 </td>
                 <td>
                     ${priorityBadge}
+                    <div style="margin-top:4px;">
+                        <span class="${sla.badgeClass}">${sla.text}</span>
+                    </div>
                 </td>
                 <td>
                     <span class="status-badge status-${status}">
                         ${escapeHTML(status.replace("_", " "))}
                     </span>
+                    ${c.rating ? `<div style="font-size:11px; color:#f59e0b; margin-top:3px; font-weight:bold;" title="${c.rating} Star Citizen Rating">${'★'.repeat(c.rating)}${'☆'.repeat(5 - c.rating)}</div>` : ''}
                 </td>
                 <td>
                     <button
@@ -1376,6 +1526,10 @@ async function loadAdminDashboard() {
             const data = await res.json();
             if (data.success) {
                 complaints = data.complaints || [];
+                if (adminUrgentFirst) {
+                    const pOrder = { urgent: 3, high: 2, normal: 1 };
+                    complaints = [...complaints].sort((a, b) => (pOrder[b.priority] || 1) - (pOrder[a.priority] || 1));
+                }
                 currentAdminComplaints = complaints;
                 updateAdminStats(data.stats);
                 renderAdminTable(complaints);
@@ -1398,6 +1552,11 @@ async function loadAdminDashboard() {
     if (adminSearchQuery) {
         const q = adminSearchQuery.toLowerCase();
         filtered = filtered.filter(c => c.complaint_number.toLowerCase().includes(q) || (c.description && c.description.toLowerCase().includes(q)));
+    }
+
+    if (adminUrgentFirst) {
+        const pOrder = { urgent: 3, high: 2, normal: 1 };
+        filtered = [...filtered].sort((a, b) => (pOrder[b.priority] || 1) - (pOrder[a.priority] || 1));
     }
 
     currentAdminComplaints = filtered;
@@ -1524,7 +1683,7 @@ function renderAdminTable(list) {
                     <button type="button" class="btn-action btn-action-progress" style="width:100%; justify-content:center;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'in_progress')">
                         🛠️ Set In Progress
                     </button>
-                    <button type="button" class="btn-action btn-action-resolve" style="width:100%; justify-content:center;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'resolved')">
+                    <button type="button" class="btn-action btn-action-resolve" style="width:100%; justify-content:center;" onclick="openResolveTaskModal('${escapeHTML(c.complaint_number)}', 'admin')">
                         ✅ Mark Resolved
                     </button>
                     <button type="button" class="btn-action btn-secondary" style="width:100%; justify-content:center; font-size:10.5px; padding:4px 6px;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
@@ -1536,7 +1695,7 @@ function renderAdminTable(list) {
             actionBtn = `
                 <div style="display:flex; flex-direction:column; gap:5px; width:100%;">
                     <span style="color:#d97706; font-weight:800; font-size:11px; text-align:center;">Worker In Progress 🔧</span>
-                    <button type="button" class="btn-action btn-action-resolve" style="width:100%; justify-content:center;" onclick="adminSetStatus('${escapeHTML(c.complaint_number)}', 'resolved')">
+                    <button type="button" class="btn-action btn-action-resolve" style="width:100%; justify-content:center;" onclick="openResolveTaskModal('${escapeHTML(c.complaint_number)}', 'admin')">
                         ✅ Mark Resolved
                     </button>
                     <button type="button" class="btn-action btn-secondary" style="width:100%; justify-content:center; font-size:10.5px; padding:4px 6px;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
@@ -1555,11 +1714,18 @@ function renderAdminTable(list) {
             `;
         }
 
+        const sla = getSLAInfo(c);
+        const relTime = formatRelativeTime(c.created_at);
+
         return `
             <tr>
                 <td>
-                    <strong style="color:var(--navy); font-size:14px;">${escapeHTML(c.complaint_number)}</strong>
+                    <strong style="color:var(--navy); font-size:14px; font-family:monospace;">${escapeHTML(c.complaint_number)}</strong>
                     ${c.priority === 'urgent' ? '<span class="ai-priority-badge priority-urgent" style="margin-left:4px; font-size:9px;">URGENT</span>' : ''}
+                    <div style="font-size:11px; color:#64748b; margin-top:2px;">📅 ${relTime || 'Recently'}</div>
+                    <div style="margin-top:3px;"><span class="${sla.badgeClass}">${sla.text}</span></div>
+                    ${(c.latitude && c.longitude) ? `<div style="margin-top:4px;"><a href="https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}" target="_blank" class="btn-maps-link">📍 Google Maps</a></div>` : ''}
+                    ${c.rating ? `<div style="font-size:11.5px; color:#f59e0b; margin-top:3px; font-weight:bold;">⭐ ${c.rating}/5 Rating</div>` : ''}
                 </td>
                 <td>
                     <div style="font-weight:700; color:var(--navy);">${escapeHTML(c.city || c.municipality_name || "Barshi")}</div>
@@ -1864,7 +2030,11 @@ async function loadWorkerDashboard() {
         return;
     }
 
-    container.innerHTML = tasks.map(t => `
+    container.innerHTML = tasks.map(t => {
+        const sla = getSLAInfo(t);
+        const reportedTime = formatDateTime(t.created_at);
+
+        return `
         <div class="worker-task-card">
             <div>
                 <div class="worker-task-header">
@@ -1882,7 +2052,16 @@ async function loadWorkerDashboard() {
                 <div class="worker-task-meta">
                     <div><strong>🏛️ City:</strong> ${escapeHTML(t.city || t.municipality_name || "Barshi")}</div>
                     <div><strong>📍 Location:</strong> ${escapeHTML(t.address || "Location captured")}</div>
+                    <div><strong>📅 Reported:</strong> ${reportedTime}</div>
                     <div><strong>🚨 Urgency:</strong> <span class="ai-priority-badge priority-${t.priority}">${escapeHTML(t.priority)}</span></div>
+                    <div><strong>⏱️ Resolution SLA:</strong> <span class="${sla.badgeClass}">${sla.text}</span></div>
+                    ${(t.latitude && t.longitude) ? `
+                        <div style="margin-top:6px;">
+                            <a href="https://www.google.com/maps/search/?api=1&query=${t.latitude},${t.longitude}" target="_blank" class="btn-maps-link">
+                                📍 Navigate with Google Maps
+                            </a>
+                        </div>
+                    ` : ''}
                     ${t.admin_notes ? `<div style="color:#166534; margin-top:4px;"><strong>Admin Directive:</strong> ${escapeHTML(t.admin_notes)}</div>` : ''}
                 </div>
             </div>
@@ -1892,17 +2071,17 @@ async function loadWorkerDashboard() {
                     <button type="button" class="btn-worker-start" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'in_progress')">
                         🛠️ Start Work (In Progress)
                     </button>
-                    <button type="button" class="btn-worker-done" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'resolved')">
-                        ✅ Mark Resolved
+                    <button type="button" class="btn-worker-done" onclick="openResolveTaskModal('${escapeHTML(t.complaint_number)}', 'worker')">
+                        ✅ Mark Resolved (Upload Proof)
                     </button>
                 ` : ""}
                 ${t.status === "in_progress" ? `
                     <div style="width:100%;">
                         <div style="background:#fffbeb; border:1px solid #fde68a; padding:8px 10px; border-radius:8px; margin-bottom:8px; font-size:12px; color:#92400e;">
-                            ⏳ <strong>Work in Progress:</strong> On-site repairs active. When finished, mark resolved below.
+                            ⏳ <strong>Work in Progress:</strong> On-site repairs active. When finished, upload After-Photo and mark resolved.
                         </div>
-                        <button type="button" class="btn-worker-done" style="width:100%;" onclick="updateWorkerJobStatus('${escapeHTML(t.complaint_number)}', 'resolved')">
-                            ✅ Mark Resolved (Work Completed)
+                        <button type="button" class="btn-worker-done" style="width:100%;" onclick="openResolveTaskModal('${escapeHTML(t.complaint_number)}', 'worker')">
+                            ✅ Mark Resolved (Upload Proof)
                         </button>
                     </div>
                 ` : ""}
@@ -1914,7 +2093,8 @@ async function loadWorkerDashboard() {
                 ` : ""}
             </div>
         </div>
-    `).join("");
+    `;
+    }).join("");
 }
 
 async function updateWorkerJobStatus(compNum, newStatus) {
@@ -2045,6 +2225,11 @@ function renderTrackResult(c, container) {
         </div>
     `).join("");
 
+    const sla = getSLAInfo(c);
+    const reportedDate = formatDateTime(c.created_at);
+    const deadlineDate = formatDateTime(c.sla_deadline || (c.created_at ? new Date(Date.parse(c.created_at) + (c.sla_hours || 48) * 3600000).toISOString() : null));
+    const resolvedDate = c.resolved_at ? formatDateTime(c.resolved_at) : null;
+
     container.innerHTML = `
         <div class="track-head">
             <div>
@@ -2063,7 +2248,41 @@ function renderTrackResult(c, container) {
 
         <div class="progress">${progressHTML}</div>
 
-        <div style="margin-top:24px; padding:18px; border-radius:16px; background:#f8fafc; border:1px solid #e2e8f0; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
+        <!-- MUNICIPAL ADMINISTRATIVE TIMELINE & SLA PANEL -->
+        <div style="margin-top:20px; padding:16px; border-radius:14px; background:#f0fdf4; border:1px solid #bbf7d0;">
+            <div style="font-size:12px; font-weight:800; color:#166534; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">
+                ⏱️ Nagar Palika Redressal SLA & Timelines
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:13px;">
+                <div>
+                    <span style="color:#64748b; font-size:11px; display:block;">📅 Reported Date & Time</span>
+                    <strong style="color:#0f172a;">${reportedDate}</strong>
+                </div>
+                <div>
+                    <span style="color:#64748b; font-size:11px; display:block;">🚨 Priority & SLA Target</span>
+                    <strong style="color:${c.priority === 'urgent' ? '#b91c1c' : c.priority === 'high' ? '#b45309' : '#15803d'};">
+                        ${(c.priority || 'normal').toUpperCase()} (${c.sla_hours || 48}h SLA)
+                    </strong>
+                </div>
+                <div>
+                    <span style="color:#64748b; font-size:11px; display:block;">⏳ SLA Countdown / Status</span>
+                    <span class="${sla.badgeClass}">${sla.text}</span>
+                </div>
+                <div>
+                    <span style="color:#64748b; font-size:11px; display:block;">🎯 Target Resolution Deadline</span>
+                    <strong style="color:#0f172a;">${deadlineDate}</strong>
+                </div>
+                ${resolvedDate ? `
+                    <div style="grid-column: 1 / -1; margin-top:4px; padding-top:8px; border-top:1px dashed #86efac;">
+                        <span style="color:#166534; font-weight:800;">✅ Officially Resolved On: ${resolvedDate}</span>
+                        ${sla.tookHours ? `<span style="color:#15803d; font-size:12px; margin-left:6px;">(Work completed in ${sla.tookHours} hours)</span>` : ''}
+                    </div>
+                ` : ''}
+            </div>
+        </div>
+
+        <!-- ASSIGNMENT & LOCATION META -->
+        <div style="margin-top:16px; padding:18px; border-radius:16px; background:#f8fafc; border:1px solid #e2e8f0; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
             <div>
                 <small style="color:#64748b; font-weight:800; text-transform:uppercase;">🏛️ Municipality</small>
                 <div style="font-weight:700; color:var(--navy);">${escapeHTML(c.city || c.municipality_name || "Barshi")}</div>
@@ -2081,6 +2300,11 @@ function renderTrackResult(c, container) {
             <div>
                 <small style="color:#64748b; font-weight:800; text-transform:uppercase;">📍 Location</small>
                 <div style="font-weight:700; color:var(--navy);">${escapeHTML(c.address || "-")}</div>
+                ${(c.latitude && c.longitude) ? `
+                    <a href="https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}" target="_blank" class="btn-maps-link" style="margin-top:6px;">
+                        📍 View on Google Maps
+                    </a>
+                ` : ''}
             </div>
         </div>
 
@@ -2089,6 +2313,65 @@ function renderTrackResult(c, container) {
                 <strong>Official Note:</strong> ${escapeHTML(c.admin_notes)}
             </div>
         ` : ""}
+
+        <!-- BEFORE VS AFTER RESOLUTION PHOTO VERIFICATION -->
+        ${c.resolution_photo_url ? `
+            <div style="margin-top:18px; padding:16px; border-radius:14px; background:#f8fafc; border:1px solid #e2e8f0;">
+                <div style="font-size:13px; font-weight:800; color:var(--navy); margin-bottom:12px; display:flex; align-items:center; gap:6px;">
+                    📸 Photographic Verification: Before & After Resolution
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px;">
+                    <div style="text-align:center; background:#fff; padding:10px; border-radius:10px; border:1px solid #cbd5e1;">
+                        <div style="font-size:11.5px; font-weight:800; color:#b91c1c; margin-bottom:6px;">⚠️ BEFORE (Reported Problem)</div>
+                        <img src="${c.photo_url || ''}" alt="Before Repair" style="width:100%; height:160px; object-fit:cover; border-radius:8px;" onerror="this.src='https://placehold.co/400x300/e2e8f0/475569?text=Problem+Photo'">
+                    </div>
+                    <div style="text-align:center; background:#fff; padding:10px; border-radius:10px; border:1px solid #86efac;">
+                        <div style="font-size:11.5px; font-weight:800; color:#15803d; margin-bottom:6px;">✅ AFTER (Work Completed & Verified)</div>
+                        <img src="${c.resolution_photo_url}" alt="After Repair" style="width:100%; height:160px; object-fit:cover; border-radius:8px;" onerror="this.src='https://placehold.co/400x300/dcfce7/15803d?text=Work+Completed'">
+                    </div>
+                </div>
+            </div>
+        ` : (c.photo_url ? `
+            <div style="margin-top:16px; padding:14px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0;">
+                <small style="color:#64748b; font-weight:800; text-transform:uppercase;">📷 Attached Problem Photo (Before Repair)</small>
+                <div style="margin-top:8px;">
+                    <img src="${c.photo_url}" alt="Complaint Photo" style="max-width:240px; max-height:170px; object-fit:cover; border-radius:10px; border:1px solid #cbd5e1;">
+                </div>
+            </div>
+        ` : '')}
+
+        <!-- CITIZEN 5-STAR RATING & FEEDBACK SECTION (FOR RESOLVED COMPLAINTS) -->
+        ${status === "resolved" ? (c.rating ? `
+            <div style="margin-top:18px; padding:14px 18px; border-radius:12px; background:#fffbeb; border:1px solid #fde68a;">
+                <div style="font-weight:800; color:#92400e; font-size:13.5px;">⭐ Citizen Feedback Recorded</div>
+                <div style="font-size:18px; color:#f59e0b; margin:4px 0;">${'★'.repeat(c.rating)}${'☆'.repeat(5 - c.rating)}</div>
+                <div style="font-size:13px; color:#78350f;">"${escapeHTML(c.feedback || 'Work completed to citizen satisfaction')}"</div>
+            </div>
+        ` : `
+            <div id="feedbackBox-${c.complaint_number}" style="margin-top:18px; padding:16px 20px; border-radius:14px; background:#eff6ff; border:1px solid #bfdbfe;">
+                <h4 style="margin:0 0 4px; color:#1e40af; font-size:14.5px;">⭐ Rate Nagar Palika's Work</h4>
+                <p style="margin:0 0 10px; font-size:12px; color:#3b82f6;">How satisfied are you with the resolution of this issue?</p>
+                <div class="star-rating-select" id="starContainer-${c.complaint_number}" style="display:flex; gap:8px; margin-bottom:10px;">
+                    <span class="star-btn" data-val="1" onclick="setFeedbackRating('${c.complaint_number}', 1)" style="color:#f59e0b;">★</span>
+                    <span class="star-btn" data-val="2" onclick="setFeedbackRating('${c.complaint_number}', 2)" style="color:#f59e0b;">★</span>
+                    <span class="star-btn" data-val="3" onclick="setFeedbackRating('${c.complaint_number}', 3)" style="color:#f59e0b;">★</span>
+                    <span class="star-btn" data-val="4" onclick="setFeedbackRating('${c.complaint_number}', 4)" style="color:#f59e0b;">★</span>
+                    <span class="star-btn" data-val="5" onclick="setFeedbackRating('${c.complaint_number}', 5)" style="color:#f59e0b;">★</span>
+                </div>
+                <input type="hidden" id="selectedStar-${c.complaint_number}" value="5">
+                <textarea id="feedbackComment-${c.complaint_number}" placeholder="Write a short review about the repair work (optional)..." style="width:100%; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:12.5px; font-family:inherit; resize:vertical; min-height:55px;"></textarea>
+                <button type="button" class="btn-action btn-action-approve" style="margin-top:8px; padding:8px 16px; font-size:13px;" onclick="submitCitizenFeedback('${c.complaint_number}')">
+                    Submit Feedback & Rating ⭐
+                </button>
+            </div>
+        `) : ""}
+
+        <!-- PRINT / DOWNLOAD OFFICIAL MUNICIPAL RECEIPT BUTTON -->
+        <div style="margin-top:22px; display:flex; justify-content:center;">
+            <button type="button" class="btn-receipt-download" onclick="printComplaintReceipt('${escapeHTML(c.complaint_number)}')" style="display:inline-flex; align-items:center; gap:8px; background:#0f172a; color:#fff; padding:11px 22px; border-radius:10px; font-weight:800; font-size:13.5px; border:none; cursor:pointer; box-shadow:0 4px 14px rgba(15,23,42,0.18);">
+                📄 Download / Print Official Acknowledgment Receipt (PDF)
+            </button>
+        </div>
     `;
 }
 
@@ -2858,4 +3141,396 @@ function escapeHTML(str) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+}
+
+/* =========================================================
+   ADMIN URGENT FIRST FILTER
+========================================================= */
+
+function toggleAdminUrgentFilter() {
+    adminUrgentFirst = !adminUrgentFirst;
+    const btn = document.getElementById("btnAdminUrgentFilter");
+    if (btn) btn.classList.toggle("active", adminUrgentFirst);
+    showToast(adminUrgentFirst ? "🚨 Showing Critical & Urgent complaints first" : "Urgent filter cleared", "info");
+    loadAdminDashboard();
+}
+
+/* =========================================================
+   TASK RESOLUTION WITH AFTER-PHOTO PROOF
+========================================================= */
+
+function openResolveTaskModal(compNum, role = "worker") {
+    const modal = document.getElementById("resolveTaskModal");
+    const numInput = document.getElementById("resolveModalCompNum");
+    const roleInput = document.getElementById("resolveModalRole");
+    const noteInput = document.getElementById("resolveWorkNote");
+    const photoFile = document.getElementById("resolvePhotoFile");
+    const previewBox = document.getElementById("resolvePhotoPreviewBox");
+    const preview = document.getElementById("resolvePhotoPreview");
+    const nameLabel = document.getElementById("resolvePhotoName");
+
+    if (numInput) numInput.value = compNum;
+    if (roleInput) roleInput.value = role;
+    if (noteInput) noteInput.value = "";
+    if (photoFile) photoFile.value = "";
+    if (previewBox) previewBox.style.display = "none";
+    if (preview) preview.src = "";
+    if (nameLabel) nameLabel.textContent = "Optional but recommended for official verification";
+    selectedResolvePhotoFile = null;
+
+    if (modal) modal.classList.remove("hidden");
+}
+
+function closeResolveTaskModal() {
+    const modal = document.getElementById("resolveTaskModal");
+    if (modal) modal.classList.add("hidden");
+    selectedResolvePhotoFile = null;
+}
+
+function handleResolvePhotoSelected(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+        showToast("Please select a valid image file.", "error");
+        input.value = "";
+        return;
+    }
+
+    selectedResolvePhotoFile = file;
+    const nameLabel = document.getElementById("resolvePhotoName");
+    const previewBox = document.getElementById("resolvePhotoPreviewBox");
+    const preview = document.getElementById("resolvePhotoPreview");
+
+    if (nameLabel) nameLabel.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        if (preview) preview.src = e.target.result;
+        if (previewBox) previewBox.style.display = "block";
+    };
+    reader.readAsDataURL(file);
+}
+
+async function submitTaskResolution() {
+    const compNum = document.getElementById("resolveModalCompNum")?.value;
+    const role = document.getElementById("resolveModalRole")?.value || "worker";
+    const note = (document.getElementById("resolveWorkNote")?.value || "").trim() || "Problem resolved on-site and verified with photo proof.";
+    const btn = document.getElementById("btnConfirmResolveTask");
+
+    if (!compNum) return;
+
+    const originalText = btn ? btn.innerHTML : "";
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = "⏳ Saving Resolution & Notifying...";
+    }
+
+    if (selectedResolvePhotoFile) {
+        try {
+            const formData = new FormData();
+            formData.append("resolution_photo", selectedResolvePhotoFile);
+            formData.append("note", note);
+            formData.append("worker_name", currentUser.name || (role === "admin" ? "Municipal Admin" : "Field Crew"));
+
+            const res = await fetch(`${API}/complaints/${encodeURIComponent(compNum)}/resolve`, {
+                method: "POST",
+                body: formData
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                if (data.success && data.complaint) {
+                    syncLocalComplaint(data.complaint);
+                    showToast(`Complaint ${compNum} successfully resolved with After-Photo proof! 🎉`, "success");
+                    closeResolveTaskModal();
+                    if (role === "admin") loadAdminDashboard();
+                    else loadWorkerDashboard();
+                    fetchNotifications();
+                    return;
+                }
+            }
+        } catch {
+            // Fallback to local
+        }
+    } else {
+        try {
+            const endpoint = role === "admin"
+                ? `${API}/admin/complaints/${encodeURIComponent(compNum)}/status`
+                : `${API}/worker/tasks/${encodeURIComponent(compNum)}/status`;
+
+            const res = await fetch(endpoint, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    status: "resolved",
+                    note: note,
+                    worker_name: currentUser.name || (role === "admin" ? "Municipal Admin" : "Field Worker")
+                })
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                if (data.success && data.complaint) {
+                    syncLocalComplaint(data.complaint);
+                    showToast(`Complaint ${compNum} marked as resolved! 🎉`, "success");
+                    closeResolveTaskModal();
+                    if (role === "admin") loadAdminDashboard();
+                    else loadWorkerDashboard();
+                    fetchNotifications();
+                    return;
+                }
+            }
+        } catch {
+            // Fallback
+        }
+    }
+
+    // Local Storage Fallback
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+    if (comp) {
+        comp.status = "resolved";
+        comp.resolved_at = new Date().toISOString();
+        comp.updated_at = new Date().toISOString();
+        if (selectedResolvePhotoFile && document.getElementById("resolvePhotoPreview")?.src) {
+            comp.resolution_photo_url = document.getElementById("resolvePhotoPreview").src;
+        }
+        comp.history = comp.history || [];
+        comp.history.push({
+            status: "resolved",
+            changed_by: currentUser.name || (role === "admin" ? "Municipal Admin" : "Worker"),
+            comment: note + (comp.resolution_photo_url ? " [Resolution proof photo attached 📸]" : ""),
+            time: new Date().toISOString()
+        });
+        localStorage.setItem("civiccare_complaints", JSON.stringify(local));
+    }
+
+    showToast(`Complaint ${compNum} resolved! Work verified ✓`, "success");
+    closeResolveTaskModal();
+    if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+    }
+    if (role === "admin") loadAdminDashboard();
+    else loadWorkerDashboard();
+    fetchNotifications();
+}
+
+/* =========================================================
+   CITIZEN RATING & FEEDBACK
+========================================================= */
+
+function setFeedbackRating(compNum, stars) {
+    const hidden = document.getElementById(`selectedStar-${compNum}`);
+    if (hidden) hidden.value = stars;
+
+    const container = document.getElementById(`starContainer-${compNum}`);
+    if (!container) return;
+
+    const spanList = container.querySelectorAll(".star-btn");
+    spanList.forEach(s => {
+        const val = parseInt(s.dataset.val);
+        if (val <= stars) {
+            s.style.color = "#f59e0b";
+        } else {
+            s.style.color = "#cbd5e1";
+        }
+    });
+}
+
+async function submitCitizenFeedback(compNum) {
+    const ratingInput = document.getElementById(`selectedStar-${compNum}`);
+    const commentInput = document.getElementById(`feedbackComment-${compNum}`);
+    const rating = ratingInput ? parseInt(ratingInput.value) || 5 : 5;
+    const feedback = commentInput ? commentInput.value.trim() : "";
+
+    try {
+        const res = await fetch(`${API}/complaints/${encodeURIComponent(compNum)}/feedback`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                rating: rating,
+                feedback: feedback,
+                citizen_name: currentUser.name || "Citizen"
+            })
+        });
+
+        if (res.ok) {
+            const data = await res.json();
+            if (data.success && data.complaint) {
+                syncLocalComplaint(data.complaint);
+            }
+        }
+    } catch {
+        // Fallback
+    }
+
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+    if (comp) {
+        comp.rating = rating;
+        comp.feedback = feedback;
+        comp.history = comp.history || [];
+        comp.history.push({
+            status: comp.status,
+            changed_by: "Citizen",
+            comment: `Citizen submitted ${rating}-star rating: "${feedback || 'Satisfied'}"`,
+            time: new Date().toISOString()
+        });
+        localStorage.setItem("civiccare_complaints", JSON.stringify(local));
+    }
+
+    showToast(`Thank you! Your ${rating}-Star feedback has been recorded ⭐`, "success");
+
+    const trackResult = document.getElementById("trackResult");
+    if (trackResult && comp) {
+        renderTrackResult(comp, trackResult);
+    }
+}
+
+/* =========================================================
+   OFFICIAL MUNICIPAL RECEIPT (PRINT / PDF)
+========================================================= */
+
+function printComplaintReceipt(compNum) {
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase()) || {
+        complaint_number: compNum,
+        category: selectedCategory,
+        city: selectedCity,
+        municipality_name: selectedCity,
+        address: "Location captured on site",
+        status: "submitted",
+        priority: selectedPriority || "normal",
+        created_at: new Date().toISOString()
+    };
+
+    const modal = document.getElementById("receiptModal");
+    const printArea = document.getElementById("receiptPrintableArea");
+    if (!modal || !printArea) return;
+
+    printArea.innerHTML = generateReceiptHTML(comp);
+    modal.classList.remove("hidden");
+}
+
+function closeReceiptModal() {
+    const modal = document.getElementById("receiptModal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function printReceiptDirectly() {
+    window.print();
+}
+
+function generateReceiptHTML(c) {
+    const sla = getSLAInfo(c);
+    const dateFormatted = formatDateTime(c.created_at);
+    const deadlineFormatted = formatDateTime(c.sla_deadline || (c.created_at ? new Date(Date.parse(c.created_at) + (c.sla_hours || 48) * 3600000).toISOString() : null));
+
+    return `
+        <div class="official-receipt-sheet" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; line-height: 1.5;">
+            
+            <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center;">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div style="font-size: 38px;">🏛️</div>
+                    <div>
+                        <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 800; color: #475569;">
+                            GOVERNMENT OF MAHARASHTRA • URBAN DEVELOPMENT DEPT
+                        </div>
+                        <h2 style="margin: 2px 0 0; font-size: 19px; color: #0f172a; font-weight: 900;">
+                            ${escapeHTML(c.municipality_name || c.city || "Nagar Parishad")}
+                        </h2>
+                        <div style="font-size: 12px; color: #2563eb; font-weight: 700;">
+                            CIVIC GRIEVANCE REDRESSAL CELL (CIVICCARE PORTAL)
+                        </div>
+                    </div>
+                </div>
+                <div style="text-align: right;">
+                    <span style="display: inline-block; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; color: #334155;">
+                        ACK-RECEIPT
+                    </span>
+                    <div style="font-size: 11px; color: #64748b; margin-top: 4px;">Date: ${new Date().toLocaleDateString("en-IN")}</div>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin-bottom: 16px; background: #f8fafc; padding: 8px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                <strong style="font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; color: #0f172a;">
+                    Official Citizen Grievance Acknowledgment Slip
+                </strong>
+            </div>
+
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px;">
+                <tbody>
+                    <tr style="border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569; width: 35%;">Complaint Reference ID</td>
+                        <td style="padding: 7px 10px; font-weight: 900; color: #0f172a; font-family: monospace; font-size: 15px; letter-spacing: 0.8px;">${escapeHTML(c.complaint_number)}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0; background: #fafafa;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Filing Date & Time</td>
+                        <td style="padding: 7px 10px; font-weight: 600; color: #0f172a;">${dateFormatted}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Citizen Name / Contact</td>
+                        <td style="padding: 7px 10px; font-weight: 600; color: #0f172a;">
+                            ${escapeHTML(c.is_anonymous ? 'Anonymous Citizen (Identity Protected)' : (c.citizen_name || 'Citizen'))}
+                        </td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0; background: #fafafa;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Problem Category</td>
+                        <td style="padding: 7px 10px; font-weight: 700; color: #0f172a;">${emojiMap[c.category] || "📢"} ${escapeHTML(c.category)}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Assigned Vibhag (Dept)</td>
+                        <td style="padding: 7px 10px; font-weight: 800; color: #4f46e5;">${escapeHTML(c.ai_domain || domainMap[c.category] || "Municipal Services")}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0; background: #fafafa;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Urgency / SLA Target</td>
+                        <td style="padding: 7px 10px; font-weight: 700;">
+                            <span style="color: ${c.priority === 'urgent' ? '#dc2626' : c.priority === 'high' ? '#d97706' : '#16a34a'}; font-weight: 800;">
+                                ${(c.priority || 'normal').toUpperCase()} PRIORITY (${c.sla_hours || 48} Hours SLA)
+                            </span>
+                        </td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Target Resolution Deadline</td>
+                        <td style="padding: 7px 10px; font-weight: 700; color: #0f172a;">${deadlineFormatted}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0; background: #fafafa;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Problem Location</td>
+                        <td style="padding: 7px 10px; font-weight: 600; color: #0f172a;">${escapeHTML(c.address || c.city || "On-site")}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 7px 10px; font-weight: 700; color: #475569;">Current Redressal Status</td>
+                        <td style="padding: 7px 10px; font-weight: 900; color: #059669; text-transform: uppercase;">
+                            ${escapeHTML((c.status || 'submitted').replace('_', ' '))}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div style="margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 12.5px;">
+                <strong style="color: #334155; display: block; margin-bottom: 4px;">Registered Problem Description:</strong>
+                <span style="color: #475569;">${escapeHTML(c.description || "N/A")}</span>
+            </div>
+
+            <div style="border-top: 1.5px dashed #cbd5e1; padding-top: 14px; display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10px;">
+                <div>
+                    <div style="font-family: monospace; font-size: 11px; letter-spacing: 2px; color: #475569; background: #e2e8f0; padding: 3px 6px; display: inline-block; border-radius: 4px;">
+                        ||||| | |||| ||||| || |||||| | ||||||
+                    </div>
+                    <div style="font-size: 10.5px; color: #64748b; margin-top: 4px;">
+                        Tracking QR Verification: <strong>civiccare.onrender.com/track/${escapeHTML(c.complaint_number)}</strong>
+                    </div>
+                </div>
+                <div style="text-align: right;">
+                    <div style="display: inline-block; border: 1.5px solid #059669; color: #059669; font-size: 10px; font-weight: 900; padding: 4px 8px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
+                        ✓ Officially Verified
+                    </div>
+                    <div style="font-size: 10px; color: #64748b; margin-top: 4px;">Computer generated receipt • No physical signature required</div>
+                </div>
+            </div>
+
+        </div>
+    `;
 }

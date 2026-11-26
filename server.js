@@ -199,6 +199,12 @@ const memoryStore = {
             admin_notes: null,
             assigned_worker_name: null,
             assigned_worker_phone: null,
+            sla_hours: 48,
+            sla_deadline: new Date(Date.now() - 3600000 * 2 + 48 * 3600000).toISOString(),
+            resolved_at: null,
+            resolution_photo_url: null,
+            rating: null,
+            feedback: null,
             created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
             history: [
                 { status: "submitted", changed_by: "Citizen", comment: "Report submitted via CivicCare mobile web", time: new Date(Date.now() - 3600000 * 2).toISOString() }
@@ -226,6 +232,12 @@ const memoryStore = {
             admin_notes: "Approved by Admin. Assigned to Suresh Patil (Road Maintenance Crew).",
             assigned_worker_name: "Suresh Patil",
             assigned_worker_phone: "9822222222",
+            sla_hours: 24,
+            sla_deadline: new Date(Date.now() - 3600000 * 18 + 24 * 3600000).toISOString(),
+            resolved_at: null,
+            resolution_photo_url: null,
+            rating: null,
+            feedback: null,
             created_at: new Date(Date.now() - 3600000 * 18).toISOString(),
             history: [
                 { status: "submitted", changed_by: "Citizen", comment: "Report submitted", time: new Date(Date.now() - 3600000 * 18).toISOString() },
@@ -255,6 +267,12 @@ const memoryStore = {
             admin_notes: "Approved and assigned to Amit Sharma (Electrical Team).",
             assigned_worker_name: "Amit Sharma",
             assigned_worker_phone: "9833333333",
+            sla_hours: 72,
+            sla_deadline: new Date(Date.now() - 3600000 * 36 + 72 * 3600000).toISOString(),
+            resolved_at: null,
+            resolution_photo_url: null,
+            rating: null,
+            feedback: null,
             created_at: new Date(Date.now() - 3600000 * 36).toISOString(),
             history: [
                 { status: "submitted", changed_by: "Citizen", comment: "Report submitted", time: new Date(Date.now() - 3600000 * 36).toISOString() },
@@ -285,6 +303,12 @@ const memoryStore = {
             admin_notes: "Suction machine dispatched. Chamber desilted and cleaned.",
             assigned_worker_name: "Ganesh Kale",
             assigned_worker_phone: "9855555555",
+            sla_hours: 48,
+            sla_deadline: new Date(Date.now() - 3600000 * 60 + 48 * 3600000).toISOString(),
+            resolved_at: new Date(Date.now() - 3600000 * 1).toISOString(),
+            resolution_photo_url: null,
+            rating: 5,
+            feedback: "Chamber cleaned quickly and desilted. Very good work by Solapur Municipal Corporation!",
             created_at: new Date(Date.now() - 3600000 * 60).toISOString(),
             history: [
                 { status: "submitted", changed_by: "Citizen", comment: "Report submitted", time: new Date(Date.now() - 3600000 * 60).toISOString() },
@@ -848,6 +872,11 @@ app.post("/api/complaints", upload.single("photo"), (req, res) => {
 
         const isAnon = req.body.is_anonymous === "true" || req.body.is_anonymous === true;
 
+        const chosenPriority = priority || aiInfo.priority || "normal";
+        const slaHours = chosenPriority === "urgent" ? 24 : chosenPriority === "high" ? 48 : 72;
+        const createdAt = new Date().toISOString();
+        const slaDeadline = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+
         const newComplaint = {
             id: "comp-" + Date.now(),
             complaint_number: complaintNumber,
@@ -865,7 +894,13 @@ app.post("/api/complaints", upload.single("photo"), (req, res) => {
             address: address || "Location captured on-site",
             photo_url: photoUrl,
             status: "submitted",
-            priority: priority || aiInfo.priority,
+            priority: chosenPriority,
+            sla_hours: slaHours,
+            sla_deadline: slaDeadline,
+            resolved_at: null,
+            resolution_photo_url: null,
+            rating: null,
+            feedback: null,
             ai_category: aiInfo.category,
             ai_domain: aiInfo.domain,
             ai_confidence: aiInfo.confidence,
@@ -873,7 +908,7 @@ app.post("/api/complaints", upload.single("photo"), (req, res) => {
             admin_notes: null,
             assigned_worker_name: null,
             assigned_worker_phone: null,
-            created_at: new Date().toISOString(),
+            created_at: createdAt,
             history: [
                 {
                     status: "submitted",
@@ -927,22 +962,34 @@ app.get("/api/complaints", (req, res) => {
     }
 
     // PRIVACY SHIELD: Mask all PII so phone numbers/full names are NEVER scraped from public network
-    const sanitized = list.map(c => ({
-        id: c.id,
-        complaint_number: c.complaint_number,
-        municipality_name: c.municipality_name,
-        city: c.city,
-        category: c.category,
-        description: c.description,
-        address: c.address,
-        status: c.status,
-        priority: c.priority,
-        ai_domain: c.ai_domain,
-        is_anonymous: !!c.is_anonymous,
-        citizen_name: c.is_anonymous ? "Anonymous Citizen" : (c.citizen_name ? c.citizen_name.split(" ")[0] + (c.citizen_name.split(" ")[1] ? " " + c.citizen_name.split(" ")[1][0] + "." : "") : "Citizen"),
-        citizen_phone: c.is_anonymous ? "Protected" : (c.citizen_phone ? c.citizen_phone.substring(0, 5) + " •••••" : null),
-        created_at: c.created_at
-    }));
+    const sanitized = list.map(c => {
+        const pr = c.priority || "normal";
+        const defaultSla = pr === "urgent" ? 24 : pr === "high" ? 48 : 72;
+        const slaH = c.sla_hours || defaultSla;
+        const slaD = c.sla_deadline || (c.created_at ? new Date(Date.parse(c.created_at) + slaH * 3600000).toISOString() : null);
+
+        return {
+            id: c.id,
+            complaint_number: c.complaint_number,
+            municipality_name: c.municipality_name,
+            city: c.city,
+            category: c.category,
+            description: c.description,
+            address: c.address,
+            status: c.status,
+            priority: pr,
+            sla_hours: slaH,
+            sla_deadline: slaD,
+            resolved_at: c.resolved_at || null,
+            resolution_photo_url: c.resolution_photo_url || null,
+            rating: c.rating || null,
+            ai_domain: c.ai_domain,
+            is_anonymous: !!c.is_anonymous,
+            citizen_name: c.is_anonymous ? "Anonymous Citizen" : (c.citizen_name ? c.citizen_name.split(" ")[0] + (c.citizen_name.split(" ")[1] ? " " + c.citizen_name.split(" ")[1][0] + "." : "") : "Citizen"),
+            citizen_phone: c.is_anonymous ? "Protected" : (c.citizen_phone ? c.citizen_phone.substring(0, 5) + " •••••" : null),
+            created_at: c.created_at
+        };
+    });
 
     res.json({
         success: true,
@@ -1109,11 +1156,16 @@ app.patch("/api/admin/complaints/:complaintNumber/status", (req, res) => {
     complaint.status = status;
     if (worker_name) complaint.assigned_worker_name = worker_name;
     if (worker_phone) complaint.assigned_worker_phone = worker_phone;
+    if (req.body.resolution_photo_url) complaint.resolution_photo_url = req.body.resolution_photo_url;
 
     if (status === "submitted") {
         complaint.assigned_worker_name = null;
         complaint.assigned_worker_phone = null;
         complaint.admin_approved = false;
+        complaint.resolved_at = null;
+    } else if (status === "resolved") {
+        complaint.admin_approved = true;
+        complaint.resolved_at = new Date().toISOString();
     } else {
         complaint.admin_approved = true;
     }
@@ -1212,6 +1264,10 @@ app.patch("/api/worker/tasks/:complaintNumber/status", (req, res) => {
 
     complaint.status = status;
     complaint.updated_at = new Date().toISOString();
+    if (status === "resolved") {
+        complaint.resolved_at = new Date().toISOString();
+        if (req.body.resolution_photo_url) complaint.resolution_photo_url = req.body.resolution_photo_url;
+    }
 
     const workerComment = note || (status === "resolved" ? "Problem resolved on-site and verified by worker." : "Worker has reached site. Work in progress.");
 
@@ -1236,6 +1292,88 @@ app.patch("/api/worker/tasks/:complaintNumber/status", (req, res) => {
         message: `Job ${compNum} updated to ${status.replace("_", " ")}! Admin notified.`,
         complaint,
         notification: adminNotif
+    });
+});
+
+// =========================================
+// RESOLUTION WITH AFTER-PHOTO UPLOAD
+// =========================================
+app.post("/api/complaints/:complaintNumber/resolve", upload.single("resolution_photo"), (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const complaint = memoryStore.complaints.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (req.body.resolution_photo_url || null);
+    const note = req.body.note || "Work completed on-site with photographic proof.";
+    const workerName = req.body.worker_name || complaint.assigned_worker_name || "Field Worker";
+
+    complaint.status = "resolved";
+    complaint.resolved_at = new Date().toISOString();
+    complaint.updated_at = new Date().toISOString();
+    if (photoUrl) {
+        complaint.resolution_photo_url = photoUrl;
+    }
+
+    complaint.history.push({
+        status: "resolved",
+        changed_by: workerName,
+        comment: note + (photoUrl ? " (Resolution After-Photo attached 📸)" : ""),
+        time: new Date().toISOString()
+    });
+
+    createNotification({
+        target_role: "admin",
+        title: `🎉 Complaint ${compNum} Resolved With Photo Proof`,
+        message: `Complaint ${compNum} marked as resolved with photo verification by ${workerName}.`,
+        type: "task_resolved",
+        complaint_number: compNum
+    });
+
+    res.json({
+        success: true,
+        message: `Complaint ${compNum} successfully resolved with photo verification!`,
+        complaint
+    });
+});
+
+// =========================================
+// CITIZEN FEEDBACK & 5-STAR RATING ENDPOINT
+// =========================================
+app.post("/api/complaints/:complaintNumber/feedback", (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const { rating, feedback, citizen_name } = req.body;
+
+    const complaint = memoryStore.complaints.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    const numRating = parseInt(rating) || 5;
+    complaint.rating = Math.max(1, Math.min(5, numRating));
+    complaint.feedback = (feedback || "").trim();
+    complaint.updated_at = new Date().toISOString();
+
+    complaint.history.push({
+        status: complaint.status,
+        changed_by: citizen_name || complaint.citizen_name || "Citizen",
+        comment: `Citizen submitted ${complaint.rating}-Star Rating ⭐: "${complaint.feedback || 'Work completed to satisfaction'}"`,
+        time: new Date().toISOString()
+    });
+
+    createNotification({
+        target_role: "admin",
+        title: `⭐ New Citizen Feedback on ${compNum}`,
+        message: `Citizen gave a ${complaint.rating}/5 star rating for complaint ${compNum}: "${complaint.feedback || 'Satisfied'}"`,
+        type: "feedback",
+        complaint_number: compNum
+    });
+
+    res.json({
+        success: true,
+        message: "Thank you! Your feedback has been recorded.",
+        complaint
     });
 });
 
