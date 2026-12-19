@@ -20,6 +20,14 @@ app.use(express.json());
 app.use(express.static(__dirname));
 app.use(express.static(path.join(__dirname, "..")));
 
+// Allow crawlers & AI assistants (ClaudeBot, Googlebot, etc.) via robots.txt
+app.get("/robots.txt", (req, res) => {
+    res.type("text/plain");
+    res.send(
+        "User-agent: *\nAllow: /\n\nUser-agent: ClaudeBot\nAllow: /\n\nUser-agent: Claude-Web\nAllow: /\n\nUser-agent: anthropic-ai\nAllow: /\n"
+    );
+});
+
 // =========================================
 // DATABASE CONNECTION (Optional / Graceful)
 // =========================================
