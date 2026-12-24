@@ -1082,6 +1082,315 @@
 
         </div>
 
+
+        <!-- =============================================
+             VIEW D: CHIEF DEPARTMENT DASHBOARD (HOD / CHIEF OFFICER)
+        ============================================== -->
+        <div id="chiefDashboardView" class="dashboard-role-view hidden">
+
+            <div class="chief-header-card">
+                <div class="chief-header-left">
+                    <div class="chief-avatar">🏛️</div>
+                    <div>
+                        <h3 id="chiefNameHeader">Chief Department Officer</h3>
+                        <p>Executive Municipal Oversight • Department SLA Performance &amp; Escalation Control</p>
+                        <span class="chief-badge">🛡️ Chief Authority • All Departments</span>
+                    </div>
+                </div>
+                <div class="chief-filter-controls">
+                    <select id="chiefDeptFilter" class="city-dropdown" onchange="loadChiefDashboard()" style="min-width:210px;">
+                        <option value="all">🏢 All Municipal Departments</option>
+                        <option value="Sanitation">🗑️ Sanitation &amp; Solid Waste</option>
+                        <option value="Road">🛣️ Road Infrastructure</option>
+                        <option value="Streetlight">💡 Streetlight &amp; Electrical</option>
+                        <option value="Water">💧 Water Works &amp; Supply</option>
+                        <option value="Drainage">🌊 Drainage &amp; Sewage</option>
+                    </select>
+                    <select id="chiefCityFilter" class="city-dropdown" onchange="loadChiefDashboard()" style="min-width:170px;">
+                        <option value="all">🏛️ All Cities</option>
+                        <option value="Barshi">Barshi</option>
+                        <option value="Solapur">Solapur</option>
+                        <option value="Beed">Beed</option>
+                        <option value="Jalna">Jalna</option>
+                        <option value="Mumbai">Mumbai</option>
+                        <option value="Pune">Pune</option>
+                        <option value="Nagpur">Nagpur</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- CHIEF EXECUTIVE STATS -->
+            <div class="stats-grid">
+                <div class="stat-card stat-blue">
+                    <div class="stat-top"><span>📊</span></div>
+                    <strong id="chiefStatTotal">0</strong>
+                    <p>Total Dept Complaints</p>
+                </div>
+                <div class="stat-card stat-orange">
+                    <div class="stat-top"><span>⚠️</span></div>
+                    <strong id="chiefStatOverdue">0</strong>
+                    <p>SLA Overdue / Critical</p>
+                </div>
+                <div class="stat-card stat-purple">
+                    <div class="stat-top"><span>🚨</span></div>
+                    <strong id="chiefStatEscalated">0</strong>
+                    <p>Worker Non-Response</p>
+                </div>
+                <div class="stat-card stat-green">
+                    <div class="stat-top"><span>⭐</span></div>
+                    <strong id="chiefStatRate">0%</strong>
+                    <p>Resolution Rate &amp; Rating</p>
+                </div>
+            </div>
+
+            <!-- DEPARTMENT PERFORMANCE SCORECARD -->
+            <div class="dashboard-table-card" style="margin-bottom:22px;">
+                <div class="table-header">
+                    <div>
+                        <h3>Department-Wise SLA &amp; Resolution Scorecard</h3>
+                        <p>Live performance across Sanitation, Road, Electrical, Water &amp; Drainage departments</p>
+                    </div>
+                    <div class="table-badge">Executive KPIs</div>
+                </div>
+                <div id="chiefDeptScorecard" class="dept-scorecard-grid">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+
+            <!-- CHIEF OVERSIGHT TABLE -->
+            <div class="dashboard-table-card">
+                <div class="table-header">
+                    <div>
+                        <h3>Chief Department Complaint Oversight &amp; Escalations</h3>
+                        <p>Monitor all departments, escalate delayed cases to 24h Critical Priority, or issue Chief Directives</p>
+                    </div>
+                    <div id="chiefTableBadge" class="table-badge">Chief Oversight</div>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Complaint &amp; Dates</th>
+                                <th>Department &amp; City</th>
+                                <th>Urgency &amp; SLA Timer</th>
+                                <th>Worker &amp; Response</th>
+                                <th>Status &amp; Rating</th>
+                                <th class="action-col">Chief Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="chiefComplaintTable">
+                            <!-- Populated dynamically by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+
+        <!-- =============================================
+             VIEW E: NAGAR ADHYAKSH DASHBOARD (MUNICIPAL PRESIDENT)
+        ============================================== -->
+        <div id="adhyakshDashboardView" class="dashboard-role-view hidden">
+
+            <div class="adhyaksh-header-card">
+                <div class="adhyaksh-header-left">
+                    <div class="adhyaksh-avatar">🎖️</div>
+                    <div>
+                        <h3 id="adhyakshNameHeader">Nagar Adhyaksh</h3>
+                        <p>Municipal Council President • City-Wide Governance, Citizen Satisfaction &amp; Executive Orders</p>
+                        <span class="adhyaksh-badge">👑 Highest Municipal Authority • All Cities &amp; Wards</span>
+                    </div>
+                </div>
+                <div class="chief-filter-controls">
+                    <select id="adhyakshCityFilter" class="city-dropdown" onchange="loadAdhyakshDashboard()" style="min-width:180px;">
+                        <option value="all">🏙️ All Municipalities</option>
+                        <option value="Barshi">Barshi</option>
+                        <option value="Solapur">Solapur</option>
+                        <option value="Beed">Beed</option>
+                        <option value="Jalna">Jalna</option>
+                        <option value="Mumbai">Mumbai</option>
+                        <option value="Pune">Pune</option>
+                        <option value="Nagpur">Nagpur</option>
+                    </select>
+                    <button type="button" class="btn-voice-play" style="background:#d97706;" onclick="window.print()">
+                        📄 Print Summary
+                    </button>
+                </div>
+            </div>
+
+            <!-- NAGAR ADHYAKSH GOVERNANCE KPIs -->
+            <div class="stats-grid">
+                <div class="stat-card stat-blue">
+                    <div class="stat-top"><span>🏙️</span></div>
+                    <strong id="adhyakshStatTotal">0</strong>
+                    <p>Total City Complaints</p>
+                </div>
+                <div class="stat-card stat-green">
+                    <div class="stat-top"><span>✅</span></div>
+                    <strong id="adhyakshStatSatisfaction">0%</strong>
+                    <p>Resolved &amp; Avg Rating</p>
+                </div>
+                <div class="stat-card stat-orange">
+                    <div class="stat-top"><span>🚨</span></div>
+                    <strong id="adhyakshStatOverdue">0</strong>
+                    <p>Critical / SLA Breached</p>
+                </div>
+                <div class="stat-card stat-purple">
+                    <div class="stat-top"><span>⚖️</span></div>
+                    <strong id="adhyakshStatEscalations">0</strong>
+                    <p>Unresolved Escalations</p>
+                </div>
+            </div>
+
+            <!-- CITY / MUNICIPALITY PERFORMANCE OVERVIEW -->
+            <div class="dashboard-table-card" style="margin-bottom:22px;">
+                <div class="table-header">
+                    <div>
+                        <h3>City &amp; Municipality Performance Report</h3>
+                        <p>Resolution rate, pending workload, and SLA compliance across all councils</p>
+                    </div>
+                    <div class="table-badge">Governance Report</div>
+                </div>
+                <div id="adhyakshCityScorecard" class="dept-scorecard-grid">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+
+            <!-- CITIZEN FEEDBACK & PUBLIC VOICE -->
+            <div class="dashboard-table-card" style="margin-bottom:22px;">
+                <div class="table-header">
+                    <div>
+                        <h3>Citizen Ratings &amp; Public Feedback ⭐</h3>
+                        <p>Direct feedback from citizens on resolved municipal issues</p>
+                    </div>
+                    <div id="adhyakshFeedbackBadge" class="table-badge">Public Voice</div>
+                </div>
+                <div id="adhyakshFeedbackList" class="feedback-grid">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+
+            <!-- PRESIDENTIAL OVERSIGHT & ORDERS TABLE -->
+            <div class="dashboard-table-card">
+                <div class="table-header">
+                    <div>
+                        <h3>Presidential Oversight &amp; Executive Orders</h3>
+                        <p>Issue direct Nagar Adhyaksh orders to Chief Department, Admin &amp; Field Workers</p>
+                    </div>
+                    <div id="adhyakshTableBadge" class="table-badge">Executive View</div>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Complaint &amp; Dates</th>
+                                <th>City &amp; Category</th>
+                                <th>Urgency &amp; SLA Timer</th>
+                                <th>Department &amp; Worker</th>
+                                <th>Status &amp; Rating</th>
+                                <th class="action-col">Adhyaksh Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adhyakshComplaintTable">
+                            <!-- Populated dynamically by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+
+        <!-- =============================================
+             SHARED EXECUTIVE MODULE: MONTHLY COMPLAINT ANALYTICS
+             (STRICTLY VISIBLE ONLY FOR CHIEF DEPT & NAGAR ADHYAKSH)
+        ============================================== -->
+        <div id="monthlyAnalyticsSection" class="dashboard-table-card hidden" style="margin-top:24px;">
+            <div class="table-header" style="flex-wrap:wrap; gap:12px;">
+                <div>
+                    <h3>📊 Monthly Complaint Analytics Dashboard</h3>
+                    <p>Restricted Executive View • Chief Department &amp; Nagar Adhyaksh Only</p>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <select id="analyticsRangeSelect" class="city-dropdown" onchange="loadMonthlyAnalytics()" style="padding:7px 10px; font-size:12.5px; font-weight:700;">
+                        <option value="6">Last 6 Months</option>
+                        <option value="12">Last 12 Months</option>
+                    </select>
+                    <button type="button" class="btn-voice-play" style="background:#0f172a; padding:8px 12px; font-size:12px;" onclick="exportMonthlyAnalyticsCSV()">
+                        📥 Export CSV
+                    </button>
+                    <span class="chief-badge" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe;">🔒 Executive Access</span>
+                </div>
+            </div>
+
+            <!-- MONTHLY SUMMARY KPIs -->
+            <div class="analytics-kpi-row">
+                <div class="analytics-kpi-card">
+                    <span class="analytics-kpi-label">📅 Live Total (This Month)</span>
+                    <strong id="analyticsThisMonth">0</strong>
+                </div>
+                <div class="analytics-kpi-card">
+                    <span class="analytics-kpi-label">✅ Resolved (This Month)</span>
+                    <strong id="analyticsResolvedMonth" style="color:#15803d;">0</strong>
+                </div>
+                <div class="analytics-kpi-card">
+                    <span class="analytics-kpi-label">⏱️ Avg Resolution Time</span>
+                    <strong id="analyticsAvgHours" style="color:#4f46e5;">-</strong>
+                </div>
+                <div class="analytics-kpi-card">
+                    <span class="analytics-kpi-label">📈 Overall Resolution Rate</span>
+                    <strong id="analyticsOverallRate" style="color:#0f172a;">0%</strong>
+                </div>
+            </div>
+
+            <!-- CHARTS GRID -->
+            <div class="analytics-charts-grid">
+                <div class="analytics-chart-box">
+                    <div class="analytics-chart-head">
+                        <h4>Monthly Complaints vs Resolved</h4>
+                        <div class="analytics-legend">
+                            <span><i class="legend-dot dot-total"></i> Reported</span>
+                            <span><i class="legend-dot dot-resolved"></i> Resolved</span>
+                        </div>
+                    </div>
+                    <div id="monthlyBarChart" class="monthly-bar-chart">
+                        <!-- Rendered dynamically by JS -->
+                    </div>
+                </div>
+
+                <div class="analytics-chart-box">
+                    <div class="analytics-chart-head">
+                        <h4>Category-Wise Breakdown</h4>
+                    </div>
+                    <div id="monthlyCategoryChart" class="category-bar-list">
+                        <!-- Rendered dynamically by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- MONTHLY BREAKDOWN TABLE -->
+            <div class="table-wrapper" style="padding:0 20px 20px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            <th>Total Filed</th>
+                            <th>Resolved</th>
+                            <th>Pending</th>
+                            <th>SLA Overdue</th>
+                            <th>Resolution Rate</th>
+                        </tr>
+                    </thead>
+                    <tbody id="monthlyAnalyticsTable">
+                        <!-- Populated dynamically by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
     </div>
 
 </section>
@@ -1156,11 +1465,13 @@
         <h2>Welcome to CivicCare</h2>
         <p>Login to access your role-specific dashboard</p>
 
-        <!-- 3 Role Tabs -->
+        <!-- 5 Role Tabs -->
         <div class="auth-role-tabs">
             <button type="button" class="role-tab active" id="tabRoleCitizen" onclick="switchLoginRole('citizen')">👤 Citizen</button>
             <button type="button" class="role-tab" id="tabRoleAdmin" onclick="switchLoginRole('admin')">👑 Admin</button>
             <button type="button" class="role-tab" id="tabRoleWorker" onclick="switchLoginRole('worker')">👷 Worker</button>
+            <button type="button" class="role-tab" id="tabRoleChief" onclick="switchLoginRole('chief')">🏛️ Chief Dept</button>
+            <button type="button" class="role-tab" id="tabRoleAdhyaksh" onclick="switchLoginRole('adhyaksh')">🎖️ Nagar Adhyaksh</button>
         </div>
 
         <form id="loginForm">

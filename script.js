@@ -1408,15 +1408,27 @@ function updateRoleUI() {
     const citizenView = document.getElementById("citizenDashboardView");
     const adminView = document.getElementById("adminDashboardView");
     const workerView = document.getElementById("workerDashboardView");
+    const chiefView = document.getElementById("chiefDashboardView");
+    const adhyakshView = document.getElementById("adhyakshDashboardView");
+    const analyticsSection = document.getElementById("monthlyAnalyticsSection");
     const roleBadge = document.getElementById("dashboardRoleBadge");
     const currentRoleText = document.getElementById("currentRoleText");
     const heroBtn = document.getElementById("heroRoleActionBtn");
+
+    // Monthly Analytics strictly visible ONLY to Chief Dept & Nagar Adhyaksh
+    if (currentUser.role === "chief" || currentUser.role === "adhyaksh") {
+        analyticsSection?.classList.remove("hidden");
+    } else {
+        analyticsSection?.classList.add("hidden");
+    }
 
     if (currentUser.role === "admin") {
         // STRICT ADMIN VISIBILITY
         citizenView?.classList.add("hidden");
         adminView?.classList.remove("hidden");
         workerView?.classList.add("hidden");
+        chiefView?.classList.add("hidden");
+        adhyakshView?.classList.add("hidden");
 
         if (roleBadge) roleBadge.textContent = "ADMIN CONTROL CENTER 👑";
         if (currentRoleText) currentRoleText.textContent = "👑 Nagar Palika Admin";
@@ -1429,6 +1441,8 @@ function updateRoleUI() {
         citizenView?.classList.add("hidden");
         adminView?.classList.add("hidden");
         workerView?.classList.remove("hidden");
+        chiefView?.classList.add("hidden");
+        adhyakshView?.classList.add("hidden");
 
         if (roleBadge) roleBadge.textContent = "FIELD WORKER PORTAL 👷";
         if (currentRoleText) currentRoleText.textContent = `👷 Municipal Worker (${currentUser.name})`;
@@ -1442,11 +1456,49 @@ function updateRoleUI() {
             heroBtn.textContent = "👷 Open Worker Tasks";
             heroBtn.onclick = () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
         }
+    } else if (currentUser.role === "chief") {
+        // CHIEF DEPARTMENT OFFICER VISIBILITY
+        citizenView?.classList.add("hidden");
+        adminView?.classList.add("hidden");
+        workerView?.classList.add("hidden");
+        chiefView?.classList.remove("hidden");
+        adhyakshView?.classList.add("hidden");
+
+        if (roleBadge) roleBadge.textContent = "CHIEF DEPARTMENT OVERSIGHT 🏛️";
+        if (currentRoleText) currentRoleText.textContent = `🏛️ Chief Dept (${currentUser.name})`;
+
+        const chiefNameH = document.getElementById("chiefNameHeader");
+        if (chiefNameH) chiefNameH.textContent = currentUser.name || "Chief Department Officer";
+
+        if (heroBtn) {
+            heroBtn.textContent = "🏛️ Chief Dept Dashboard";
+            heroBtn.onclick = () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+        }
+    } else if (currentUser.role === "adhyaksh") {
+        // NAGAR ADHYAKSH (MUNICIPAL PRESIDENT) VISIBILITY
+        citizenView?.classList.add("hidden");
+        adminView?.classList.add("hidden");
+        workerView?.classList.add("hidden");
+        chiefView?.classList.add("hidden");
+        adhyakshView?.classList.remove("hidden");
+
+        if (roleBadge) roleBadge.textContent = "NAGAR ADHYAKSH PORTAL 🎖️";
+        if (currentRoleText) currentRoleText.textContent = `🎖️ Nagar Adhyaksh (${currentUser.name})`;
+
+        const adhNameH = document.getElementById("adhyakshNameHeader");
+        if (adhNameH) adhNameH.textContent = currentUser.name || "Nagar Adhyaksh";
+
+        if (heroBtn) {
+            heroBtn.textContent = "🎖️ Nagar Adhyaksh Portal";
+            heroBtn.onclick = () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+        }
     } else {
-        // CITIZEN / GUEST (Admin dashboard is completely hidden!)
+        // CITIZEN / GUEST
         citizenView?.classList.remove("hidden");
         adminView?.classList.add("hidden");
         workerView?.classList.add("hidden");
+        chiefView?.classList.add("hidden");
+        adhyakshView?.classList.add("hidden");
 
         if (roleBadge) roleBadge.textContent = "PUBLIC OVERVIEW";
         if (currentRoleText) currentRoleText.textContent = "👤 Citizen / Guest";
@@ -1458,7 +1510,7 @@ function updateRoleUI() {
 }
 
 function handleHeroRoleAction() {
-    if (currentUser.role === "admin" || currentUser.role === "worker") {
+    if (["admin", "worker", "chief", "adhyaksh"].includes(currentUser.role)) {
         document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
     } else {
         openLogin();
@@ -1472,6 +1524,12 @@ async function loadDashboard() {
         loadAdminDashboard();
     } else if (currentUser.role === "worker") {
         loadWorkerDashboard();
+    } else if (currentUser.role === "chief") {
+        loadChiefDashboard();
+        loadMonthlyAnalytics();
+    } else if (currentUser.role === "adhyaksh") {
+        loadAdhyakshDashboard();
+        loadMonthlyAnalytics();
     } else {
         loadCitizenDashboard();
     }
@@ -1887,7 +1945,7 @@ function renderAdminTable(list) {
                     <div style="font-size:11px; color:#475569; margin-top:2px;">📅 <strong>Filed:</strong> ${filedDate} (${relTime || 'Recently'})</div>
                     ${resolvedDate ? `<div style="font-size:11px; color:#15803d; margin-top:2px;">✅ <strong>Resolved:</strong> ${resolvedDate}</div>` : ''}
                     <div style="margin-top:3px;"><span class="${sla.badgeClass}">${sla.text}</span></div>
-                    ${(c.latitude && c.longitude) ? `<div style="margin-top:4px;"><a href="https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}" target="_blank" class="btn-maps-link">📍 Google Maps</a></div>` : ''}
+                    <div style="margin-top:4px;"><button type="button" class="btn-maps-link" style="cursor:pointer;" onclick="navigateToSite('${escapeHTML(c.address || 'Site Location')}', '${escapeHTML(c.city || c.municipality_name || 'Barshi')}', '${escapeHTML(c.complaint_number)}')">📍 Navigate</button></div>
                     ${c.rating ? `<div style="font-size:11.5px; color:#f59e0b; margin-top:3px; font-weight:bold;">⭐ ${c.rating}/5 Rating</div>` : ''}
                 </td>
                 <td>
@@ -2260,11 +2318,9 @@ async function loadWorkerDashboard() {
                         <div style="margin-top:4px; color:#15803d; font-size:11.5px; font-weight:700;">✅ Acknowledged on ${formatDateTime(t.worker_acknowledged_at)}</div>
                     ` : '')}
                     <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-                        ${(t.latitude && t.longitude) ? `
-                            <a href="https://www.google.com/maps/search/?api=1&query=${t.latitude},${t.longitude}" target="_blank" class="btn-maps-link">
-                                📍 Navigate with Google Maps
-                            </a>
-                        ` : ''}
+                        <button type="button" class="btn-maps-link" style="cursor:pointer;" onclick="navigateToSite('${escapeHTML(t.address || 'Site Location')}', '${escapeHTML(t.city || t.municipality_name || 'Barshi')}', '${escapeHTML(t.complaint_number)}')">
+                            📍 Navigate
+                        </button>
                         <button type="button" class="btn-maps-link" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe; cursor:pointer;" onclick="speakSingleTaskVoice('${escapeHTML(t.complaint_number)}')">
                             🔊 Voice Alert
                         </button>
@@ -2363,6 +2419,10 @@ function playWorkerVoiceAlerts(forcePlay = false) {
     }
 }
 
+function navigateToSite(address, city, compNum) {
+    showToast(`📍 Navigate to: ${address}, ${city} (${compNum})`, "info");
+}
+
 function speakSingleTaskVoice(compNum) {
     const t = (currentWorkerTasks || []).find(item => item.complaint_number === compNum);
     if (!t) return;
@@ -2410,6 +2470,647 @@ async function acknowledgeWorkerTask(compNum) {
     showToast(`Task ${compNum} acknowledged! Admin notified ✋`, "success");
     loadWorkerDashboard();
     fetchNotifications();
+}
+
+/* =========================================================
+   VIEW 4: CHIEF DEPARTMENT DASHBOARD (EXECUTIVE OVERSIGHT)
+========================================================= */
+
+let currentChiefComplaints = [];
+
+async function loadChiefDashboard() {
+    const deptFilter = document.getElementById("chiefDeptFilter")?.value || "all";
+    const cityFilter = document.getElementById("chiefCityFilter")?.value || "all";
+
+    let allComplaints = [];
+    try {
+        const res = await fetch(`${API}/chief/overview`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.success) allComplaints = data.complaints || [];
+        }
+    } catch {
+        // Fallback
+    }
+
+    if (allComplaints.length === 0) {
+        allComplaints = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    }
+
+    // Department scorecard uses full city-filtered dataset
+    let cityFiltered = [...allComplaints];
+    if (cityFilter !== "all") {
+        cityFiltered = cityFiltered.filter(c =>
+            (c.city && c.city.toLowerCase().includes(cityFilter.toLowerCase())) ||
+            (c.municipality_name && c.municipality_name.toLowerCase().includes(cityFilter.toLowerCase()))
+        );
+    }
+
+    let filtered = [...cityFiltered];
+    if (deptFilter !== "all") {
+        filtered = filtered.filter(c => (c.ai_domain || domainMap[c.category] || "").toLowerCase().includes(deptFilter.toLowerCase()));
+    }
+
+    currentChiefComplaints = filtered;
+
+    const total = filtered.length;
+    const overdue = filtered.filter(c => getSLAInfo(c).isOverdue).length;
+    const escalated = filtered.filter(c => getWorkerResponseStatus(c).isUnresponsive).length;
+    const resolved = filtered.filter(c => c.status === "resolved").length;
+    const rate = total > 0 ? Math.round((resolved / total) * 100) : 0;
+    const rated = filtered.filter(c => c.rating);
+    const avgRating = rated.length > 0
+        ? (rated.reduce((sum, c) => sum + Number(c.rating), 0) / rated.length).toFixed(1)
+        : null;
+
+    setText("chiefStatTotal", total);
+    setText("chiefStatOverdue", overdue);
+    setText("chiefStatEscalated", escalated);
+    setText("chiefStatRate", avgRating ? `${rate}% • ⭐${avgRating}` : `${rate}%`);
+
+    const badge = document.getElementById("chiefTableBadge");
+    if (badge) badge.textContent = `${total} Oversight Record${total === 1 ? '' : 's'}`;
+
+    renderChiefDepartmentScorecard(cityFiltered);
+    renderChiefTable(filtered);
+}
+
+function renderChiefDepartmentScorecard(complaints) {
+    const container = document.getElementById("chiefDeptScorecard");
+    if (!container) return;
+
+    const departments = [
+        { key: "Sanitation", label: "🗑️ Sanitation & Solid Waste" },
+        { key: "Road", label: "🛣️ Road Infrastructure" },
+        { key: "Streetlight", label: "💡 Streetlight & Electrical" },
+        { key: "Water", label: "💧 Water Works & Supply" },
+        { key: "Drainage", label: "🌊 Drainage & Sewage" }
+    ];
+
+    container.innerHTML = departments.map(dept => {
+        const items = complaints.filter(c =>
+            (c.ai_domain || domainMap[c.category] || "").toLowerCase().includes(dept.key.toLowerCase()) ||
+            (c.category || "").toLowerCase().includes(dept.key.toLowerCase())
+        );
+        const total = items.length;
+        const resolved = items.filter(c => c.status === "resolved").length;
+        const overdue = items.filter(c => getSLAInfo(c).isOverdue).length;
+        const pct = total > 0 ? Math.round((resolved / total) * 100) : 0;
+
+        return `
+            <div class="dept-score-card">
+                <div class="dept-score-title">${dept.label}</div>
+                <div class="dept-score-metrics">
+                    <span>Total: <strong>${total}</strong></span>
+                    <span>Resolved: <strong style="color:#15803d;">${resolved}</strong></span>
+                    <span>Overdue: <strong style="color:${overdue > 0 ? '#dc2626' : '#64748b'};">${overdue}</strong></span>
+                </div>
+                <div class="dept-progress-track">
+                    <div class="dept-progress-fill" style="width:${pct}%;"></div>
+                </div>
+                <div style="font-size:11px; color:#64748b; text-align:right; font-weight:700;">${pct}% Resolution Rate</div>
+            </div>
+        `;
+    }).join("");
+}
+
+function renderChiefTable(complaints) {
+    const table = document.getElementById("chiefComplaintTable");
+    if (!table) return;
+
+    if (!complaints || complaints.length === 0) {
+        table.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:35px; color:#64748b;">No complaints found for the selected department/city filter.</td></tr>`;
+        return;
+    }
+
+    table.innerHTML = complaints.map(c => {
+        const status = c.status || "submitted";
+        const domain = c.ai_domain || domainMap[c.category] || "Municipal Services";
+        const sla = getSLAInfo(c);
+        const resp = getWorkerResponseStatus(c);
+        const filedDate = formatDateTime(c.created_at);
+        const assignedDate = c.assigned_at ? formatDateTime(c.assigned_at) : null;
+        const resolvedDate = status === "resolved" ? formatDateTime(c.resolved_at || c.updated_at) : null;
+
+        return `
+            <tr style="${sla.isOverdue || resp.isUnresponsive ? 'background:rgba(220, 38, 38, 0.04);' : ''}">
+                <td>
+                    <strong style="color:var(--navy); font-family:monospace;">${escapeHTML(c.complaint_number)}</strong>
+                    <div style="font-size:11px; color:#475569; margin-top:2px;">📅 <strong>Filed:</strong> ${filedDate}</div>
+                    ${assignedDate ? `<div style="font-size:11px; color:#047857;">🗓️ <strong>Assigned:</strong> ${assignedDate}</div>` : ''}
+                    ${resolvedDate ? `<div style="font-size:11px; color:#15803d;">✅ <strong>Resolved:</strong> ${resolvedDate}</div>` : ''}
+                </td>
+                <td>
+                    <div style="font-weight:700; color:#4f46e5; font-size:12.5px;">${escapeHTML(domain)}</div>
+                    <div style="font-weight:700; color:var(--navy); font-size:12.5px;">${escapeHTML(c.city || c.municipality_name || "Barshi")}</div>
+                    <small style="color:#64748b;">${escapeHTML(c.address || "-")}</small>
+                </td>
+                <td>
+                    <span class="ai-priority-badge priority-${c.priority || 'normal'}">${escapeHTML((c.priority || 'normal').toUpperCase())} (${sla.slaTargetLabel})</span>
+                    <div style="margin-top:4px;"><span class="${sla.badgeClass}">${sla.text}</span></div>
+                </td>
+                <td>
+                    ${c.assigned_worker_name
+                        ? `<strong style="color:#059669; font-size:12.5px;">${escapeHTML(c.assigned_worker_name)}</strong>
+                           ${resp.isUnresponsive
+                                ? `<div style="margin-top:3px;"><span class="escalation-tag">🚨 No Response (${resp.elapsedHours}h)</span></div>`
+                                : (c.worker_acknowledged_at ? `<div style="font-size:11px; color:#15803d; font-weight:700;">✅ Responded</div>` : '')}`
+                        : '<span style="color:#ea580c; font-weight:700; font-size:12px;">Unassigned ⚠️</span>'}
+                </td>
+                <td>
+                    <span class="status-badge status-${status}">${escapeHTML(status.replace("_", " "))}</span>
+                    ${c.rating ? `<div style="font-size:11.5px; color:#f59e0b; margin-top:3px; font-weight:bold;">⭐ ${c.rating}/5</div>` : ''}
+                </td>
+                <td>
+                    <div style="display:flex; flex-direction:column; gap:5px;">
+                        ${status !== "resolved" ? `
+                            <button type="button" class="btn-action" style="background:#7c3aed; color:#fff; font-size:11px; justify-content:center;" onclick="chiefEscalateComplaint('${escapeHTML(c.complaint_number)}')">
+                                ⚡ Escalate 24h
+                            </button>
+                        ` : ''}
+                        <button type="button" class="btn-action btn-secondary" style="font-size:11px; justify-content:center;" onclick="document.getElementById('trackId').value='${escapeHTML(c.complaint_number)}'; goToTrack(); trackComplaint();">
+                            🔎 View Timeline
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+async function chiefEscalateComplaint(compNum) {
+    const directive = prompt(
+        `Issue Chief Department Escalation Directive for ${compNum} (sets 24h Critical Priority):`,
+        "Chief Department Order: Immediate 24-hour resolution required. Submit after-photo proof."
+    );
+    if (directive === null) return;
+
+    try {
+        await fetch(`${API}/chief/complaints/${encodeURIComponent(compNum)}/escalate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ directive: directive.trim() })
+        });
+    } catch {
+        // Fallback
+    }
+
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number === compNum);
+    if (comp) {
+        comp.priority = "urgent";
+        comp.sla_hours = 24;
+        comp.sla_deadline = new Date(Date.now() + 24 * 3600000).toISOString();
+        comp.escalated_to_admin = true;
+        comp.admin_notes = directive.trim() || comp.admin_notes;
+        comp.history = comp.history || [];
+        comp.history.push({
+            status: comp.status,
+            changed_by: "Chief Department Officer",
+            comment: `🏛️ CHIEF ESCALATION: ${directive.trim()}`,
+            time: new Date().toISOString()
+        });
+        localStorage.setItem("civiccare_complaints", JSON.stringify(local));
+    }
+
+    addLocalNotification({
+        target_role: "admin",
+        title: `🏛️ Chief Escalation: ${compNum}`,
+        message: `Chief Department escalated ${compNum} to 24h URGENT priority.`,
+        type: "chief_escalation",
+        complaint_number: compNum
+    });
+
+    showToast(`Complaint ${compNum} escalated to 24h Critical Priority by Chief Dept ⚡`, "success");
+    loadChiefDashboard();
+    fetchNotifications();
+}
+
+/* =========================================================
+   VIEW 5: NAGAR ADHYAKSH DASHBOARD (MUNICIPAL PRESIDENT)
+========================================================= */
+
+async function loadAdhyakshDashboard() {
+    const cityFilter = document.getElementById("adhyakshCityFilter")?.value || "all";
+
+    let allComplaints = [];
+    try {
+        const res = await fetch(`${API}/adhyaksh/overview`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.success) allComplaints = data.complaints || [];
+        }
+    } catch {
+        // Fallback
+    }
+
+    if (allComplaints.length === 0) {
+        allComplaints = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    }
+
+    let filtered = [...allComplaints];
+    if (cityFilter !== "all") {
+        filtered = filtered.filter(c =>
+            (c.city && c.city.toLowerCase().includes(cityFilter.toLowerCase())) ||
+            (c.municipality_name && c.municipality_name.toLowerCase().includes(cityFilter.toLowerCase()))
+        );
+    }
+
+    const total = filtered.length;
+    const resolved = filtered.filter(c => c.status === "resolved").length;
+    const overdue = filtered.filter(c => getSLAInfo(c).isOverdue).length;
+    const escalations = filtered.filter(c => getWorkerResponseStatus(c).isUnresponsive || (c.priority === "urgent" && c.status !== "resolved")).length;
+    const rate = total > 0 ? Math.round((resolved / total) * 100) : 0;
+    const rated = filtered.filter(c => c.rating);
+    const avgRating = rated.length > 0
+        ? (rated.reduce((sum, c) => sum + Number(c.rating), 0) / rated.length).toFixed(1)
+        : null;
+
+    setText("adhyakshStatTotal", total);
+    setText("adhyakshStatSatisfaction", avgRating ? `${rate}% • ⭐${avgRating}` : `${rate}%`);
+    setText("adhyakshStatOverdue", overdue);
+    setText("adhyakshStatEscalations", escalations);
+
+    const badge = document.getElementById("adhyakshTableBadge");
+    if (badge) badge.textContent = `${total} City Record${total === 1 ? '' : 's'}`;
+
+    renderAdhyakshCityScorecard(allComplaints);
+    renderAdhyakshFeedback(filtered);
+    renderAdhyakshTable(filtered);
+}
+
+function renderAdhyakshCityScorecard(complaints) {
+    const container = document.getElementById("adhyakshCityScorecard");
+    if (!container) return;
+
+    const cityMap = {};
+    complaints.forEach(c => {
+        const city = c.city || c.municipality_name || "Barshi";
+        if (!cityMap[city]) cityMap[city] = [];
+        cityMap[city].push(c);
+    });
+
+    const cities = Object.keys(cityMap);
+    if (cities.length === 0) {
+        container.innerHTML = `<div style="color:#64748b; padding:12px;">No municipal records available yet.</div>`;
+        return;
+    }
+
+    container.innerHTML = cities.map(city => {
+        const items = cityMap[city];
+        const total = items.length;
+        const resolved = items.filter(c => c.status === "resolved").length;
+        const overdue = items.filter(c => getSLAInfo(c).isOverdue).length;
+        const pct = total > 0 ? Math.round((resolved / total) * 100) : 0;
+
+        return `
+            <div class="dept-score-card">
+                <div class="dept-score-title">🏙️ ${escapeHTML(city)}</div>
+                <div class="dept-score-metrics">
+                    <span>Total: <strong>${total}</strong></span>
+                    <span>Resolved: <strong style="color:#15803d;">${resolved}</strong></span>
+                    <span>Overdue: <strong style="color:${overdue > 0 ? '#dc2626' : '#64748b'};">${overdue}</strong></span>
+                </div>
+                <div class="dept-progress-track">
+                    <div class="dept-progress-fill" style="width:${pct}%;"></div>
+                </div>
+                <div style="font-size:11px; color:#64748b; text-align:right; font-weight:700;">${pct}% Resolved</div>
+            </div>
+        `;
+    }).join("");
+}
+
+function renderAdhyakshFeedback(complaints) {
+    const container = document.getElementById("adhyakshFeedbackList");
+    const badge = document.getElementById("adhyakshFeedbackBadge");
+    if (!container) return;
+
+    const rated = complaints.filter(c => c.rating);
+    if (badge) badge.textContent = `${rated.length} Citizen Review${rated.length === 1 ? '' : 's'}`;
+
+    if (rated.length === 0) {
+        container.innerHTML = `<div style="color:#64748b; font-size:13px;">No citizen ratings submitted yet.</div>`;
+        return;
+    }
+
+    container.innerHTML = rated.slice(0, 6).map(c => `
+        <div class="feedback-mini-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-family:monospace; font-size:12px; color:#0f172a;">${escapeHTML(c.complaint_number)}</strong>
+                <span style="font-size:11px; color:#78350f; font-weight:700;">${escapeHTML(c.city || "Barshi")}</span>
+            </div>
+            <div class="feedback-mini-stars">${"★".repeat(c.rating)}${"☆".repeat(5 - c.rating)}</div>
+            <div style="font-size:12px; color:#451a03;">"${escapeHTML(c.feedback || "Work completed satisfactorily.")}"</div>
+        </div>
+    `).join("");
+}
+
+function renderAdhyakshTable(complaints) {
+    const table = document.getElementById("adhyakshComplaintTable");
+    if (!table) return;
+
+    if (!complaints || complaints.length === 0) {
+        table.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:35px; color:#64748b;">No complaints found for the selected municipality.</td></tr>`;
+        return;
+    }
+
+    table.innerHTML = complaints.map(c => {
+        const status = c.status || "submitted";
+        const domain = c.ai_domain || domainMap[c.category] || "Municipal Services";
+        const sla = getSLAInfo(c);
+        const resp = getWorkerResponseStatus(c);
+        const filedDate = formatDateTime(c.created_at);
+        const assignedDate = c.assigned_at ? formatDateTime(c.assigned_at) : null;
+        const resolvedDate = status === "resolved" ? formatDateTime(c.resolved_at || c.updated_at) : null;
+
+        return `
+            <tr style="${sla.isOverdue || resp.isUnresponsive ? 'background:rgba(220, 38, 38, 0.04);' : ''}">
+                <td>
+                    <strong style="color:var(--navy); font-family:monospace;">${escapeHTML(c.complaint_number)}</strong>
+                    <div style="font-size:11px; color:#475569; margin-top:2px;">📅 <strong>Filed:</strong> ${filedDate}</div>
+                    ${assignedDate ? `<div style="font-size:11px; color:#047857;">🗓️ <strong>Assigned:</strong> ${assignedDate}</div>` : ''}
+                    ${resolvedDate ? `<div style="font-size:11px; color:#15803d;">✅ <strong>Resolved:</strong> ${resolvedDate}</div>` : ''}
+                </td>
+                <td>
+                    <div style="font-weight:700; color:var(--navy); font-size:12.5px;">🏙️ ${escapeHTML(c.city || c.municipality_name || "Barshi")}</div>
+                    <div style="font-size:12px; color:#334155;">${emojiMap[c.category] || "📢"} ${escapeHTML(c.category)}</div>
+                    <small style="color:#64748b;">${escapeHTML(c.address || "-")}</small>
+                </td>
+                <td>
+                    <span class="ai-priority-badge priority-${c.priority || 'normal'}">${escapeHTML((c.priority || 'normal').toUpperCase())} (${sla.slaTargetLabel})</span>
+                    <div style="margin-top:4px;"><span class="${sla.badgeClass}">${sla.text}</span></div>
+                </td>
+                <td>
+                    <div style="font-size:11.5px; color:#4f46e5; font-weight:700;">${escapeHTML(domain)}</div>
+                    ${c.assigned_worker_name
+                        ? `<strong style="color:#059669; font-size:12.5px;">${escapeHTML(c.assigned_worker_name)}</strong>
+                           ${resp.isUnresponsive ? `<div style="margin-top:2px;"><span class="escalation-tag">🚨 No Response (${resp.elapsedHours}h)</span></div>` : ''}`
+                        : '<span style="color:#ea580c; font-weight:700; font-size:11.5px;">Unassigned ⚠️</span>'}
+                </td>
+                <td>
+                    <span class="status-badge status-${status}">${escapeHTML(status.replace("_", " "))}</span>
+                    ${c.rating ? `<div style="font-size:11.5px; color:#f59e0b; margin-top:3px; font-weight:bold;">⭐ ${c.rating}/5</div>` : ''}
+                </td>
+                <td>
+                    <div style="display:flex; flex-direction:column; gap:5px;">
+                        ${status !== "resolved" ? `
+                            <button type="button" class="btn-action" style="background:#b45309; color:#fff; font-size:11px; justify-content:center;" onclick="adhyakshIssueOrder('${escapeHTML(c.complaint_number)}')">
+                                📜 Issue Order
+                            </button>
+                        ` : ''}
+                        <button type="button" class="btn-action btn-secondary" style="font-size:11px; justify-content:center;" onclick="document.getElementById('trackId').value='${escapeHTML(c.complaint_number)}'; goToTrack(); trackComplaint();">
+                            🔎 View Timeline
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+async function adhyakshIssueOrder(compNum) {
+    const orderNote = prompt(
+        `Issue Nagar Adhyaksh Order for ${compNum} (sets 24h Critical Priority & notifies Admin + Worker):`,
+        "Nagar Adhyaksh Order: Resolve this citizen grievance within 24 hours and submit after-photo proof."
+    );
+    if (orderNote === null) return;
+
+    try {
+        await fetch(`${API}/adhyaksh/complaints/${encodeURIComponent(compNum)}/order`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ order_note: orderNote.trim() })
+        });
+    } catch {
+        // Fallback
+    }
+
+    const local = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    const comp = local.find(c => c.complaint_number === compNum);
+    if (comp) {
+        comp.priority = "urgent";
+        comp.sla_hours = 24;
+        comp.sla_deadline = new Date(Date.now() + 24 * 3600000).toISOString();
+        comp.escalated_to_admin = true;
+        comp.admin_notes = orderNote.trim() || comp.admin_notes;
+        comp.history = comp.history || [];
+        comp.history.push({
+            status: comp.status,
+            changed_by: "Nagar Adhyaksh (Municipal President)",
+            comment: `🎖️ NAGAR ADHYAKSH ORDER: ${orderNote.trim()}`,
+            time: new Date().toISOString()
+        });
+        localStorage.setItem("civiccare_complaints", JSON.stringify(local));
+    }
+
+    addLocalNotification({
+        target_role: "admin",
+        title: `🎖️ Nagar Adhyaksh Order: ${compNum}`,
+        message: `Presidential order issued for ${compNum}: immediate 24h resolution required.`,
+        type: "adhyaksh_order",
+        complaint_number: compNum
+    });
+
+    showToast(`Nagar Adhyaksh Order issued for ${compNum}! Admin & Worker notified 📜`, "success");
+    loadAdhyakshDashboard();
+    fetchNotifications();
+}
+
+/* =========================================================
+   MONTHLY COMPLAINT ANALYTICS (CHIEF DEPT & NAGAR ADHYAKSH ONLY)
+========================================================= */
+
+let latestMonthlyAnalyticsData = [];
+
+async function loadMonthlyAnalytics() {
+    const section = document.getElementById("monthlyAnalyticsSection");
+    if (!section) return;
+
+    // Strict client-side guard: only Chief Department & Nagar Adhyaksh
+    if (currentUser.role !== "chief" && currentUser.role !== "adhyaksh") {
+        section.classList.add("hidden");
+        return;
+    }
+    section.classList.remove("hidden");
+
+    const monthsCount = parseInt(document.getElementById("analyticsRangeSelect")?.value || "6", 10);
+    let months = [];
+    let categoryTotals = {};
+    let complaintsList = [];
+
+    try {
+        const res = await fetch(`${API}/analytics/monthly?role=${encodeURIComponent(currentUser.role)}&months=${monthsCount}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.success) {
+                months = data.months || [];
+                categoryTotals = data.categoryTotals || {};
+            }
+        }
+    } catch {
+        // Fallback to local aggregation
+    }
+
+    // Fetch raw complaints for avg resolution time & fallback
+    try {
+        const res = await fetch(`${API}/adhyaksh/overview`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.success) complaintsList = data.complaints || [];
+        }
+    } catch {
+        complaintsList = JSON.parse(localStorage.getItem("civiccare_complaints") || "[]");
+    }
+
+    if (months.length === 0) {
+        const now = new Date();
+        const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const bucketMap = {};
+        for (let i = monthsCount - 1; i >= 0; i--) {
+            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+            const b = {
+                key,
+                label: `${monthNames[d.getMonth()]} ${d.getFullYear()}`,
+                shortLabel: monthNames[d.getMonth()],
+                total: 0,
+                resolved: 0,
+                pending: 0,
+                overdue: 0,
+                isCurrent: i === 0
+            };
+            months.push(b);
+            bucketMap[key] = b;
+        }
+        complaintsList.forEach(c => {
+            const dt = c.created_at ? new Date(c.created_at) : now;
+            const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+            if (bucketMap[key]) {
+                bucketMap[key].total += 1;
+                if (c.status === "resolved") bucketMap[key].resolved += 1;
+                else bucketMap[key].pending += 1;
+                if (getSLAInfo(c).isOverdue) bucketMap[key].overdue += 1;
+            }
+            const cat = c.category || "Other";
+            categoryTotals[cat] = (categoryTotals[cat] || 0) + 1;
+        });
+    }
+
+    latestMonthlyAnalyticsData = months;
+
+    // Summary KPIs
+    const currentMonth = months[months.length - 1] || { total: 0, resolved: 0 };
+    const totalAll = months.reduce((s, m) => s + m.total, 0);
+    const resolvedAll = months.reduce((s, m) => s + m.resolved, 0);
+    const overallRate = totalAll > 0 ? Math.round((resolvedAll / totalAll) * 100) : 0;
+
+    const resolvedItems = complaintsList.filter(c => c.status === "resolved" && c.created_at);
+    let avgHrsText = "-";
+    if (resolvedItems.length > 0) {
+        const avgHrs = Math.round(resolvedItems.reduce((sum, c) => {
+            const start = Date.parse(c.created_at);
+            const end = c.resolved_at ? Date.parse(c.resolved_at) : Date.parse(c.updated_at || new Date().toISOString());
+            return sum + Math.max(1, (end - start) / 3600000);
+        }, 0) / resolvedItems.length);
+        avgHrsText = avgHrs >= 24 ? `${(avgHrs / 24).toFixed(1)} Days` : `${avgHrs} hrs`;
+    }
+
+    setText("analyticsThisMonth", currentMonth.total);
+    setText("analyticsResolvedMonth", currentMonth.resolved);
+    setText("analyticsAvgHours", avgHrsText);
+    setText("analyticsOverallRate", `${overallRate}%`);
+
+    // Render Bar Chart
+    const barChart = document.getElementById("monthlyBarChart");
+    if (barChart) {
+        const maxVal = Math.max(1, ...months.map(m => Math.max(m.total, m.resolved)));
+        barChart.innerHTML = months.map(m => {
+            const totalH = m.total > 0 ? Math.max(8, Math.round((m.total / maxVal) * 135)) : 4;
+            const resH = m.resolved > 0 ? Math.max(8, Math.round((m.resolved / maxVal) * 135)) : 4;
+            return `
+                <div class="bar-month-group" title="${escapeHTML(m.label)}: ${m.total} Reported, ${m.resolved} Resolved">
+                    <div class="bar-pair">
+                        <div class="chart-bar bar-total" style="height:${totalH}px;">
+                            <span class="chart-bar-val">${m.total}</span>
+                        </div>
+                        <div class="chart-bar bar-resolved" style="height:${resH}px;">
+                            <span class="chart-bar-val">${m.resolved}</span>
+                        </div>
+                    </div>
+                    <div class="bar-month-label">${escapeHTML(m.shortLabel)}</div>
+                </div>
+            `;
+        }).join("");
+    }
+
+    // Render Category Chart
+    const catChart = document.getElementById("monthlyCategoryChart");
+    if (catChart) {
+        const entries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
+        const sumCat = Math.max(1, entries.reduce((s, [, v]) => s + v, 0));
+        if (entries.length === 0) {
+            catChart.innerHTML = `<div style="color:#64748b; font-size:13px;">No complaints recorded yet.</div>`;
+        } else {
+            catChart.innerHTML = entries.map(([cat, count]) => {
+                const pct = Math.round((count / sumCat) * 100);
+                return `
+                    <div class="cat-bar-item">
+                        <div class="cat-bar-meta">
+                            <span>${emojiMap[cat] || "📢"} ${escapeHTML(cat)}</span>
+                            <span>${count} (${pct}%)</span>
+                        </div>
+                        <div class="dept-progress-track">
+                            <div class="dept-progress-fill" style="width:${pct}%;"></div>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+    }
+
+    // Render Monthly Breakdown Table
+    const tableBody = document.getElementById("monthlyAnalyticsTable");
+    if (tableBody) {
+        tableBody.innerHTML = [...months].reverse().map(m => {
+            const pct = m.total > 0 ? Math.round((m.resolved / m.total) * 100) : 0;
+            return `
+                <tr>
+                    <td><strong>${escapeHTML(m.label)}</strong>${m.isCurrent ? ' <span class="chief-badge" style="background:#dcfce7; color:#15803d; border-color:#86efac; margin-left:4px;">Current</span>' : ''}</td>
+                    <td><strong>${m.total}</strong></td>
+                    <td style="color:#15803d; font-weight:700;">${m.resolved}</td>
+                    <td style="color:#b45309; font-weight:700;">${m.pending}</td>
+                    <td style="color:${m.overdue > 0 ? '#dc2626' : '#64748b'}; font-weight:700;">${m.overdue}</td>
+                    <td><strong>${pct}%</strong></td>
+                </tr>
+            `;
+        }).join("");
+    }
+}
+
+function exportMonthlyAnalyticsCSV() {
+    if (currentUser.role !== "chief" && currentUser.role !== "adhyaksh") {
+        showToast("Access Denied: Executive role required.", "error");
+        return;
+    }
+    if (!latestMonthlyAnalyticsData.length) {
+        showToast("No monthly data available to export.", "info");
+        return;
+    }
+
+    const header = ["Month", "Total Filed", "Resolved", "Pending", "SLA Overdue", "Resolution Rate %"];
+    const rows = latestMonthlyAnalyticsData.map(m => {
+        const pct = m.total > 0 ? Math.round((m.resolved / m.total) * 100) : 0;
+        return [m.label, m.total, m.resolved, m.pending, m.overdue, `${pct}%`].join(",");
+    });
+    const csv = [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `CivicCare_Monthly_Analytics_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Monthly Complaint Analytics CSV downloaded 📥", "success");
 }
 
 async function updateWorkerJobStatus(compNum, newStatus) {
@@ -2627,11 +3328,9 @@ function renderTrackResult(c, container) {
             <div>
                 <small style="color:#64748b; font-weight:800; text-transform:uppercase;">📍 Location</small>
                 <div style="font-weight:700; color:var(--navy);">${escapeHTML(c.address || "-")}</div>
-                ${(c.latitude && c.longitude) ? `
-                    <a href="https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}" target="_blank" class="btn-maps-link" style="margin-top:6px;">
-                        📍 View on Google Maps
-                    </a>
-                ` : ''}
+                <button type="button" class="btn-maps-link" style="margin-top:6px; cursor:pointer;" onclick="navigateToSite('${escapeHTML(c.address || 'Site Location')}', '${escapeHTML(c.city || c.municipality_name || 'Barshi')}', '${escapeHTML(c.complaint_number)}')">
+                    📍 Navigate
+                </button>
             </div>
         </div>
 
@@ -2709,7 +3408,17 @@ function renderTrackResult(c, container) {
 
 function switchLoginRole(role) {
     document.querySelectorAll(".role-tab").forEach(tab => tab.classList.remove("active"));
-    const activeTab = document.getElementById(role === "admin" ? "tabRoleAdmin" : role === "worker" ? "tabRoleWorker" : "tabRoleCitizen");
+    const activeTab = document.getElementById(
+        role === "admin"
+            ? "tabRoleAdmin"
+            : role === "worker"
+                ? "tabRoleWorker"
+                : role === "chief"
+                    ? "tabRoleChief"
+                    : role === "adhyaksh"
+                        ? "tabRoleAdhyaksh"
+                        : "tabRoleCitizen"
+    );
     activeTab?.classList.add("active");
 
     const phoneInput = document.getElementById("loginPhone");
@@ -2722,13 +3431,7 @@ function switchLoginRole(role) {
     if (phoneInput) phoneInput.value = "";
     if (passInput) passInput.value = "";
 
-    if (role === "admin") {
-        if (phoneLabel) phoneLabel.textContent = "Mobile number";
-        if (phoneInput) phoneInput.placeholder = "Enter mobile number";
-        if (passLabel) passLabel.textContent = "Password";
-        if (passInput) passInput.placeholder = "Enter password";
-        if (autoNote) autoNote.style.display = "none";
-    } else if (role === "worker") {
+    if (["admin", "worker", "chief", "adhyaksh"].includes(role)) {
         if (phoneLabel) phoneLabel.textContent = "Mobile number";
         if (phoneInput) phoneInput.placeholder = "Enter mobile number";
         if (passLabel) passLabel.textContent = "Password";
@@ -2763,7 +3466,15 @@ function initializeLogin() {
         const phone = document.getElementById("loginPhone")?.value.trim();
         const password = document.getElementById("loginPassword")?.value.trim();
         const activeTab = document.querySelector(".role-tab.active");
-        const selectedRole = activeTab?.id === "tabRoleAdmin" ? "admin" : (activeTab?.id === "tabRoleWorker" ? "worker" : "citizen");
+        const selectedRole = activeTab?.id === "tabRoleAdmin"
+            ? "admin"
+            : activeTab?.id === "tabRoleWorker"
+                ? "worker"
+                : activeTab?.id === "tabRoleChief"
+                    ? "chief"
+                    : activeTab?.id === "tabRoleAdhyaksh"
+                        ? "adhyaksh"
+                        : "citizen";
         const authorizedStaffPhones = ["8830887477", "8180092660"];
 
         if (!phone || !password) {
@@ -2771,8 +3482,8 @@ function initializeLogin() {
             return;
         }
 
-        // Strict Client-Side Gatekeeper for Admin & Worker
-        if (selectedRole === "admin" || selectedRole === "worker") {
+        // Strict Client-Side Gatekeeper for Admin, Worker, Chief Dept & Nagar Adhyaksh
+        if (["admin", "worker", "chief", "adhyaksh"].includes(selectedRole)) {
             if (!authorizedStaffPhones.includes(phone)) {
                 showToast("Access Denied: Invalid credentials.", "error");
                 document.getElementById("loginPhone")?.focus();
@@ -2814,14 +3525,26 @@ function initializeLogin() {
         }
 
         // Strict Offline Fallback
-        if (selectedRole === "admin" || selectedRole === "worker") {
+        if (["admin", "worker", "chief", "adhyaksh"].includes(selectedRole)) {
             if (authorizedStaffPhones.includes(phone) && password === "civiccarezara") {
-                const staffName = selectedRole === "admin" ? "Zarafatema Shaikh (Administrator)" : "Zarafatema Shaikh (Field Officer)";
+                const staffName = selectedRole === "admin"
+                    ? "Zarafatema Shaikh (Administrator)"
+                    : selectedRole === "chief"
+                        ? "Zarafatema Shaikh (Chief Department Officer)"
+                        : selectedRole === "adhyaksh"
+                            ? "Zarafatema Shaikh (Nagar Adhyaksh)"
+                            : "Zarafatema Shaikh (Field Officer)";
                 currentUser = {
                     phone,
                     name: staffName,
                     role: selectedRole,
-                    domain: selectedRole === "worker" ? "Road Infrastructure & Field Supervision" : null
+                    domain: selectedRole === "worker"
+                        ? "Road Infrastructure & Field Supervision"
+                        : selectedRole === "chief"
+                            ? "All Municipal Departments (Chief Oversight)"
+                            : selectedRole === "adhyaksh"
+                                ? "Municipal President — City-Wide Governance"
+                                : null
                 };
             } else {
                 showToast("Access Denied: Unauthorized municipal credentials.", "error");
@@ -2947,9 +3670,13 @@ function restoreLogin() {
         if (loginBtn) {
             loginBtn.textContent = currentUser.role === "admin"
                 ? "👑 Admin Portal"
-                : currentUser.role === "worker"
-                ? `👷 ${currentUser.name.split(" ")[0]}`
-                : `👤 ${currentUser.name.split(" ")[0]}`;
+                : currentUser.role === "chief"
+                    ? "🏛️ Chief Dept"
+                    : currentUser.role === "adhyaksh"
+                        ? "🎖️ Adhyaksh"
+                        : currentUser.role === "worker"
+                            ? `👷 ${currentUser.name.split(" ")[0]}`
+                            : `👤 ${currentUser.name.split(" ")[0]}`;
         }
 
         if (currentUser.phone) {
@@ -2984,7 +3711,9 @@ function logout() {
 function openLogin() {
     document.getElementById("registerModal")?.classList.add("hidden");
     document.getElementById("loginModal")?.classList.remove("hidden");
-    switchLoginRole(currentUser.role === "admin" ? "admin" : currentUser.role === "worker" ? "worker" : "citizen");
+    switchLoginRole(
+        ["admin", "worker", "chief", "adhyaksh"].includes(currentUser.role) ? currentUser.role : "citizen"
+    );
 }
 
 function closeLogin() {
@@ -3851,5 +4580,7 @@ setInterval(() => {
     if (!dash || dash.classList.contains("hidden")) return;
     if (currentUser?.role === "admin") loadAdminDashboard();
     else if (currentUser?.role === "worker") loadWorkerDashboard();
+    else if (currentUser?.role === "chief") loadChiefDashboard();
+    else if (currentUser?.role === "adhyaksh") loadAdhyakshDashboard();
     else loadCitizenDashboard();
 }, 60000);

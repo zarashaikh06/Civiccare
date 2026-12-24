@@ -4411,6 +4411,7 @@ body.dark .footer {
 /* Quick Admin Login Box in Modal */
 .auth-role-tabs {
     display: flex;
+    flex-wrap: wrap;
     background: #f1f5f9;
     padding: 4px;
     border-radius: 14px;
@@ -4419,15 +4420,16 @@ body.dark .footer {
 }
 
 .role-tab {
-    flex: 1;
-    padding: 10px;
+    flex: 1 1 22%;
+    padding: 9px 6px;
     border: 0;
     border-radius: 10px;
     background: transparent;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 900;
     color: #64748b;
     cursor: pointer;
+    white-space: nowrap;
 }
 
 .role-tab.active {
@@ -5670,6 +5672,384 @@ body.dark .footer {
 .btn-acknowledge:hover {
     background: #0284c7;
 }
+
+/* =========================================================
+   CHIEF DEPARTMENT DASHBOARD STYLES
+========================================================= */
+
+.chief-header-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+    color: #fff;
+    padding: 22px 26px;
+    border-radius: 20px;
+    margin-bottom: 22px;
+    box-shadow: 0 12px 28px rgba(30, 27, 75, 0.22);
+}
+
+.chief-header-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.chief-avatar {
+    width: 58px;
+    height: 58px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 30px;
+}
+
+.chief-header-card h3 {
+    margin: 0;
+    font-size: 20px;
+    color: #fff;
+}
+
+.chief-header-card p {
+    margin: 4px 0 8px;
+    font-size: 13px;
+    color: #c7d2fe;
+}
+
+.chief-badge {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #e0e7ff;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+}
+
+.chief-filter-controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.chief-filter-controls .city-dropdown {
+    background: rgba(255, 255, 255, 0.96);
+    color: #0f172a;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-weight: 700;
+}
+
+.dept-scorecard-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    padding: 18px 22px 22px;
+}
+
+.dept-score-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dept-score-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--navy);
+}
+
+.dept-score-metrics {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #475569;
+    font-weight: 600;
+}
+
+.dept-progress-track {
+    width: 100%;
+    height: 8px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.dept-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #4f46e5, #10b981);
+    border-radius: 999px;
+    transition: width 0.3s ease;
+}
+
+/* =========================================================
+   NAGAR ADHYAKSH (MUNICIPAL PRESIDENT) DASHBOARD STYLES
+========================================================= */
+
+.adhyaksh-header-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    background: linear-gradient(135deg, #064e3b 0%, #0f172a 65%, #78350f 100%);
+    color: #fff;
+    padding: 22px 26px;
+    border-radius: 20px;
+    margin-bottom: 22px;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    box-shadow: 0 12px 30px rgba(6, 78, 59, 0.24);
+}
+
+.adhyaksh-header-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.adhyaksh-avatar {
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    background: rgba(251, 191, 36, 0.2);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 30px;
+}
+
+.adhyaksh-header-card h3 {
+    margin: 0;
+    font-size: 21px;
+    color: #fef3c7;
+}
+
+.adhyaksh-header-card p {
+    margin: 4px 0 8px;
+    font-size: 13px;
+    color: #d1fae5;
+}
+
+.adhyaksh-badge {
+    display: inline-block;
+    background: rgba(251, 191, 36, 0.18);
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    color: #fde68a;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+}
+
+.feedback-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+    padding: 18px 22px 22px;
+}
+
+.feedback-mini-card {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.feedback-mini-stars {
+    color: #f59e0b;
+    font-size: 16px;
+    letter-spacing: 1px;
+}
+
+/* =========================================================
+   MONTHLY COMPLAINT ANALYTICS (CHIEF DEPT & NAGAR ADHYAKSH ONLY)
+========================================================= */
+
+.analytics-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    padding: 18px 22px 0;
+}
+
+.analytics-kpi-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.analytics-kpi-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.analytics-kpi-card strong {
+    font-size: 24px;
+    color: var(--navy);
+    font-weight: 900;
+}
+
+.analytics-charts-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 18px;
+    padding: 18px 22px;
+}
+
+@media (max-width: 900px) {
+    .analytics-charts-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.analytics-chart-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px 18px;
+}
+
+.analytics-chart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.analytics-chart-head h4 {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--navy);
+}
+
+.analytics-legend {
+    display: flex;
+    gap: 12px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #475569;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-right: 4px;
+    vertical-align: middle;
+}
+
+.dot-total {
+    background: #4f46e5;
+}
+
+.dot-resolved {
+    background: #10b981;
+}
+
+.monthly-bar-chart {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-around;
+    gap: 10px;
+    height: 210px;
+    padding: 20px 8px 6px;
+    border-bottom: 2px solid #cbd5e1;
+    overflow-x: auto;
+}
+
+.bar-month-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 44px;
+    flex: 1;
+}
+
+.bar-pair {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 155px;
+}
+
+.chart-bar {
+    width: 16px;
+    border-radius: 5px 5px 0 0;
+    position: relative;
+    transition: height 0.35s ease;
+    min-height: 4px;
+}
+
+.chart-bar.bar-total {
+    background: linear-gradient(180deg, #6366f1, #4f46e5);
+}
+
+.chart-bar.bar-resolved {
+    background: linear-gradient(180deg, #34d399, #059669);
+}
+
+.chart-bar-val {
+    position: absolute;
+    top: -17px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 800;
+    color: #334155;
+    white-space: nowrap;
+}
+
+.bar-month-label {
+    margin-top: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #475569;
+    white-space: nowrap;
+}
+
+.category-bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.cat-bar-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.cat-bar-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #334155;
+}
+
+
+
 
 
 

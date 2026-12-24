@@ -638,9 +638,9 @@ app.post("/api/auth/login", async (req, res) => {
         const authorizedStaffPhones = ["8830887477", "8180092660"];
 
         // =========================================================
-        // ADMIN / WORKER EXCLUSIVE LOGIN (8830887477 / 8180092660)
+        // ADMIN / WORKER / CHIEF DEPT / NAGAR ADHYAKSH EXCLUSIVE LOGIN
         // =========================================================
-        if (requestedRole === "admin" || requestedRole === "worker") {
+        if (requestedRole === "admin" || requestedRole === "worker" || requestedRole === "chief" || requestedRole === "adhyaksh") {
             if (!authorizedStaffPhones.includes(cleanPhone)) {
                 return res.status(403).json({
                     success: false,
@@ -655,9 +655,27 @@ app.post("/api/auth/login", async (req, res) => {
                 });
             }
 
-            const staffRole = requestedRole === "worker" ? "worker" : "admin";
-            const staffName = staffRole === "admin" ? "Zarafatema Shaikh (Administrator)" : "Zarafatema Shaikh (Field Officer)";
-            const staffDomain = staffRole === "worker" ? "Road Infrastructure & Field Supervision" : null;
+            const staffRole = requestedRole === "worker"
+                ? "worker"
+                : requestedRole === "chief"
+                    ? "chief"
+                    : requestedRole === "adhyaksh"
+                        ? "adhyaksh"
+                        : "admin";
+            const staffName = staffRole === "admin"
+                ? "Zarafatema Shaikh (Administrator)"
+                : staffRole === "chief"
+                    ? "Zarafatema Shaikh (Chief Department Officer)"
+                    : staffRole === "adhyaksh"
+                        ? "Zarafatema Shaikh (Nagar Adhyaksh)"
+                        : "Zarafatema Shaikh (Field Officer)";
+            const staffDomain = staffRole === "worker"
+                ? "Road Infrastructure & Field Supervision"
+                : staffRole === "chief"
+                    ? "All Municipal Departments (Chief Oversight)"
+                    : staffRole === "adhyaksh"
+                        ? "Municipal President — City-Wide Governance"
+                        : null;
 
             const staffUser = {
                 id: "staff-" + cleanPhone,
@@ -1489,6 +1507,217 @@ app.post("/api/complaints/:complaintNumber/feedback", (req, res) => {
         success: true,
         message: "Thank you! Your feedback has been recorded.",
         complaint
+    });
+});
+
+// =========================================
+// CHIEF DEPARTMENT OVERSIGHT ENDPOINTS
+// =========================================
+
+app.get("/api/chief/overview", (req, res) => {
+    const { department, city, status } = req.query;
+    let list = [...memoryStore.complaints];
+
+    if (department && department !== "all") {
+        list = list.filter(c => (c.ai_domain || "").toLowerCase().includes(department.toLowerCase()));
+    }
+    if (city && city !== "all") {
+        list = list.filter(c => (c.city && c.city.toLowerCase() === city.toLowerCase()) || (c.municipality_name && c.municipality_name.toLowerCase().includes(city.toLowerCase())));
+    }
+    if (status && status !== "all") {
+        list = list.filter(c => c.status === status);
+    }
+
+    res.json({
+        success: true,
+        complaints: list
+    });
+});
+
+app.post("/api/chief/complaints/:complaintNumber/escalate", (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const { directive } = req.body;
+    const complaint = memoryStore.complaints.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    complaint.priority = "urgent";
+    complaint.sla_hours = 24;
+    complaint.sla_deadline = new Date(Date.now() + 24 * 3600000).toISOString();
+    complaint.escalated_to_admin = true;
+    complaint.updated_at = new Date().toISOString();
+
+    const chiefNote = directive || "Chief Department Officer escalated this issue to 24h Critical Priority.";
+    complaint.admin_notes = chiefNote;
+    complaint.history.push({
+        status: complaint.status,
+        changed_by: "Chief Department Officer",
+        comment: `🏛️ CHIEF ESCALATION: ${chiefNote}`,
+        time: new Date().toISOString()
+    });
+
+    createNotification({
+        target_role: "admin",
+        title: `🏛️ Chief Escalation: ${compNum}`,
+        message: `Chief Department Officer escalated ${compNum} (${complaint.category}) to 24h URGENT priority: "${chiefNote}"`,
+        type: "chief_escalation",
+        complaint_number: compNum
+    });
+
+    if (complaint.assigned_worker_phone) {
+        createNotification({
+            target_role: "worker",
+            target_phone: complaint.assigned_worker_phone,
+            title: `🏛️ Chief Priority Order: ${compNum}`,
+            message: `Chief Department Officer ordered immediate 24h action on ${compNum}: "${chiefNote}"`,
+            type: "chief_escalation",
+            complaint_number: compNum
+        });
+    }
+
+    res.json({
+        success: true,
+        message: `Complaint ${compNum} escalated to 24h Critical Priority by Chief Department.`,
+        complaint
+    });
+});
+
+// =========================================
+// NAGAR ADHYAKSH (MUNICIPAL PRESIDENT) ENDPOINTS
+// =========================================
+
+app.get("/api/adhyaksh/overview", (req, res) => {
+    const { city } = req.query;
+    let list = [...memoryStore.complaints];
+
+    if (city && city !== "all") {
+        list = list.filter(c =>
+            (c.city && c.city.toLowerCase() === city.toLowerCase()) ||
+            (c.municipality_name && c.municipality_name.toLowerCase().includes(city.toLowerCase()))
+        );
+    }
+
+    res.json({
+        success: true,
+        complaints: list
+    });
+});
+
+app.post("/api/adhyaksh/complaints/:complaintNumber/order", (req, res) => {
+    const compNum = req.params.complaintNumber;
+    const { order_note } = req.body;
+    const complaint = memoryStore.complaints.find(c => c.complaint_number.toLowerCase() === compNum.toLowerCase());
+
+    if (!complaint) {
+        return res.status(404).json({ success: false, message: "Complaint not found." });
+    }
+
+    complaint.priority = "urgent";
+    complaint.sla_hours = 24;
+    complaint.sla_deadline = new Date(Date.now() + 24 * 3600000).toISOString();
+    complaint.escalated_to_admin = true;
+    complaint.updated_at = new Date().toISOString();
+
+    const note = order_note || "Nagar Adhyaksh Order: Resolve within 24 hours with photographic proof and report back.";
+    complaint.admin_notes = note;
+    complaint.history.push({
+        status: complaint.status,
+        changed_by: "Nagar Adhyaksh (Municipal President)",
+        comment: `🎖️ NAGAR ADHYAKSH ORDER: ${note}`,
+        time: new Date().toISOString()
+    });
+
+    createNotification({
+        target_role: "admin",
+        title: `🎖️ Nagar Adhyaksh Order: ${compNum}`,
+        message: `Presidential directive issued on ${compNum} (${complaint.city}): "${note}"`,
+        type: "adhyaksh_order",
+        complaint_number: compNum
+    });
+
+    if (complaint.assigned_worker_phone) {
+        createNotification({
+            target_role: "worker",
+            target_phone: complaint.assigned_worker_phone,
+            title: `🎖️ Urgent Nagar Adhyaksh Order: ${compNum}`,
+            message: `Immediate 24h resolution ordered on ${compNum}: "${note}"`,
+            type: "adhyaksh_order",
+            complaint_number: compNum
+        });
+    }
+
+    res.json({
+        success: true,
+        message: `Nagar Adhyaksh order issued for ${compNum}. Admin and Worker notified.`,
+        complaint
+    });
+});
+
+// =========================================
+// MONTHLY COMPLAINT ANALYTICS (CHIEF DEPT & NAGAR ADHYAKSH ONLY)
+// =========================================
+
+app.get("/api/analytics/monthly", (req, res) => {
+    const { role } = req.query;
+    if (role !== "chief" && role !== "adhyaksh") {
+        return res.status(403).json({
+            success: false,
+            message: "Access Denied: Monthly Complaint Analytics is restricted to Chief Department and Nagar Adhyaksh."
+        });
+    }
+
+    const monthsCount = Math.min(12, Math.max(3, parseInt(req.query.months, 10) || 6));
+    const now = new Date();
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const buckets = [];
+
+    for (let i = monthsCount - 1; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        buckets.push({
+            key,
+            label: `${monthNames[d.getMonth()]} ${d.getFullYear()}`,
+            shortLabel: monthNames[d.getMonth()],
+            total: 0,
+            resolved: 0,
+            pending: 0,
+            overdue: 0,
+            isCurrent: i === 0
+        });
+    }
+
+    const bucketMap = {};
+    buckets.forEach(b => { bucketMap[b.key] = b; });
+
+    memoryStore.complaints.forEach(c => {
+        const dt = c.created_at ? new Date(c.created_at) : now;
+        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+        if (bucketMap[key]) {
+            bucketMap[key].total += 1;
+            if (c.status === "resolved") bucketMap[key].resolved += 1;
+            else bucketMap[key].pending += 1;
+
+            const slaH = c.sla_hours || (c.priority === "urgent" ? 24 : c.priority === "high" ? 48 : 72);
+            const deadline = c.sla_deadline ? Date.parse(c.sla_deadline) : (dt.getTime() + slaH * 3600000);
+            if (c.status !== "resolved" && Date.now() > deadline) {
+                bucketMap[key].overdue += 1;
+            }
+        }
+    });
+
+    const categoryTotals = {};
+    memoryStore.complaints.forEach(c => {
+        const cat = c.category || "Other";
+        categoryTotals[cat] = (categoryTotals[cat] || 0) + 1;
+    });
+
+    res.json({
+        success: true,
+        months: buckets,
+        categoryTotals,
+        totalComplaints: memoryStore.complaints.length
     });
 });
 
