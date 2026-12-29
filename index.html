@@ -14,7 +14,7 @@
 
     <title>CivicCare — Your City, Your Voice</title>
 
-    <link rel="stylesheet" href="style.css?v=20261229d">
+    <link rel="stylesheet" href="style.css?v=20261229e">
 </head>
 
 <body>
@@ -1474,24 +1474,49 @@
             <button type="button" class="role-tab" id="tabRoleAdhyaksh" onclick="switchLoginRole('adhyaksh')">🎖️ Nagar Adhyaksh</button>
         </div>
 
-        <form id="loginForm">
+        <form id="loginForm" novalidate>
 
-            <label for="loginPhone" id="loginPhoneLabel">Mobile number</label>
+            <label for="loginPhone" id="loginPhoneLabel">Email / Username / Mobile</label>
             <input
-                type="tel"
+                type="text"
                 id="loginPhone"
-                placeholder="Enter 10-digit mobile number"
+                placeholder="Enter email, username, or 10-digit mobile"
+                autocomplete="username"
                 required>
 
             <label for="loginPassword" id="loginPasswordLabel">Password</label>
-            <input
-                type="password"
-                id="loginPassword"
-                placeholder="Enter password"
-                required>
+            <div class="password-input-wrap">
+                <input
+                    type="password"
+                    id="loginPassword"
+                    placeholder="Enter password"
+                    autocomplete="current-password"
+                    required>
+                <button type="button" class="btn-toggle-pass" onclick="togglePasswordVisibility('loginPassword', this)" title="Show/Hide Password">👁️</button>
+            </div>
 
-            <div id="citizenAutoNote" style="font-size:12px; color:#64748b; margin-bottom:14px; line-height:1.4;">
-                💡 <em>Any citizen can enter their mobile number & password to login or create an account instantly.</em>
+            <div class="login-options-row">
+                <label class="checkbox-inline">
+                    <input type="checkbox" id="loginRememberMe">
+                    <span>Remember me (7 days)</span>
+                </label>
+                <button type="button" class="link-btn-small" onclick="openForgotPassword()">Forgot Password?</button>
+            </div>
+
+            <!-- CAPTCHA (Shown after repeated failed attempts) -->
+            <div id="loginCaptchaBox" class="captcha-box hidden">
+                <div class="captcha-row">
+                    <span id="captchaQuestion" class="captcha-question">4 + 7 = ?</span>
+                    <button type="button" class="btn-refresh-captcha" onclick="generateLoginCaptcha()" title="Refresh CAPTCHA">🔄</button>
+                </div>
+                <input type="text" id="loginCaptchaInput" placeholder="Enter CAPTCHA answer" autocomplete="off">
+            </div>
+
+            <div id="loginErrorMsg" class="auth-inline-error hidden"></div>
+            <div id="loginLockoutMsg" class="auth-lockout-banner hidden"></div>
+
+            <div id="citizenAutoNote" style="font-size:11.5px; color:#64748b; margin-bottom:12px; line-height:1.4;">
+                💡 <em>New citizen? Click <strong>Create a new account</strong> below and verify your email to log in.</em>
             </div>
 
             <!-- Hidden dummy for backwards-compatibility -->
@@ -1515,51 +1540,106 @@
 
 
 <!-- =====================================================
-     REGISTER MODAL
+     REGISTER MODAL (FULL VALIDATION & STRENGTH METER)
 ===================================================== -->
 
 <div id="registerModal" class="modal hidden">
 
-    <div class="modal-card">
+    <div class="modal-card" style="max-width:480px; max-height:92vh; overflow-y:auto;">
 
         <button class="modal-close" onclick="closeRegister()">×</button>
 
         <div class="modal-icon register-icon">👋</div>
 
         <h2>Create account</h2>
-        <p>Join CivicCare for Barshi, Solapur, Beed & your city.</p>
+        <p>Public registration creates a verified <strong>Citizen</strong> account. Other roles require Admin approval.</p>
 
-        <form id="registerForm">
+        <form id="registerForm" novalidate>
 
-            <label for="registerName">Your name</label>
+            <label for="registerName">Full Name <small>(3–50 characters)</small></label>
             <input
                 type="text"
                 id="registerName"
                 placeholder="Enter your full name"
+                minlength="3"
+                maxlength="50"
                 required>
 
-            <label for="registerPhone">Mobile number</label>
+            <label for="registerUsername">Username <small>(4–20 characters, unique)</small></label>
+            <input
+                type="text"
+                id="registerUsername"
+                placeholder="e.g. rahul_patil"
+                minlength="4"
+                maxlength="20"
+                autocomplete="username"
+                required>
+
+            <label for="registerEmail">Email <small>(Valid &amp; unique, verification required)</small></label>
+            <input
+                type="email"
+                id="registerEmail"
+                placeholder="Enter valid email address"
+                autocomplete="email"
+                required>
+
+            <label for="registerPhone">Mobile Number <small>(Exactly 10 digits)</small></label>
             <input
                 type="tel"
                 id="registerPhone"
                 placeholder="Enter 10-digit mobile number"
+                maxlength="10"
                 required>
-
-            <label for="registerEmail">Email <small>(optional)</small></label>
-            <input
-                type="email"
-                id="registerEmail"
-                placeholder="Enter email address">
 
             <input type="hidden" id="registerRole" value="citizen">
 
-            <label for="registerPassword">Password</label>
-            <input
-                type="password"
-                id="registerPassword"
-                placeholder="Create password (minimum 6 characters)"
-                minlength="6"
-                required>
+            <label for="registerPassword">Password <small>(Example: Civic@2026)</small></label>
+            <div class="password-input-wrap">
+                <input
+                    type="password"
+                    id="registerPassword"
+                    placeholder="8–64 chars (A-Z, a-z, 0-9, symbol)"
+                    minlength="8"
+                    maxlength="64"
+                    autocomplete="new-password"
+                    oninput="updatePasswordStrengthUI()"
+                    required>
+                <button type="button" class="btn-toggle-pass" onclick="togglePasswordVisibility('registerPassword', this)" title="Show/Hide Password">👁️</button>
+            </div>
+
+            <!-- Password Strength Indicator & Checklist -->
+            <div class="pw-strength-wrap">
+                <div class="pw-strength-track">
+                    <div id="pwStrengthBar" class="pw-strength-bar"></div>
+                </div>
+                <span id="pwStrengthText" class="pw-strength-text">Strength: —</span>
+            </div>
+            <ul id="pwChecklist" class="pw-checklist">
+                <li id="pwRuleLen">• 8–64 characters</li>
+                <li id="pwRuleUpper">• Min 1 uppercase (A–Z)</li>
+                <li id="pwRuleLower">• Min 1 lowercase (a–z)</li>
+                <li id="pwRuleNum">• Min 1 number (0–9)</li>
+                <li id="pwRuleSpec">• Min 1 special character (@#$%!)</li>
+                <li id="pwRuleNoUser">• Must not contain username</li>
+            </ul>
+
+            <label for="registerConfirmPassword">Confirm Password</label>
+            <div class="password-input-wrap">
+                <input
+                    type="password"
+                    id="registerConfirmPassword"
+                    placeholder="Re-enter password"
+                    autocomplete="new-password"
+                    required>
+                <button type="button" class="btn-toggle-pass" onclick="togglePasswordVisibility('registerConfirmPassword', this)" title="Show/Hide Password">👁️</button>
+            </div>
+
+            <label class="checkbox-inline terms-row">
+                <input type="checkbox" id="registerTerms" required>
+                <span>I accept the <strong>Terms &amp; Conditions</strong> and Privacy Policy.</span>
+            </label>
+
+            <div id="registerErrorMsg" class="auth-inline-error hidden"></div>
 
             <button type="submit" class="modal-submit register-submit">
                 Create account
@@ -1573,6 +1653,66 @@
 
     </div>
 
+</div>
+
+
+<!-- =====================================================
+     EMAIL VERIFICATION MODAL
+===================================================== -->
+
+<div id="verifyEmailModal" class="modal hidden">
+    <div class="modal-card" style="max-width:420px;">
+        <button class="modal-close" onclick="closeVerifyEmailModal()">×</button>
+        <div class="modal-icon" style="background:#dbeafe; color:#1d4ed8;">📧</div>
+        <h2>Verify Your Email</h2>
+        <p id="verifyEmailSubtitle">Enter the 6-digit verification code sent to your email.</p>
+        <div id="verifyDemoCodeBanner" class="demo-code-banner hidden"></div>
+        <form id="verifyEmailForm">
+            <input type="hidden" id="verifyEmailHidden">
+            <label for="verifyCodeInput">Verification Code</label>
+            <input type="text" id="verifyCodeInput" placeholder="Enter 6-digit code" maxlength="6" required>
+            <div id="verifyErrorMsg" class="auth-inline-error hidden"></div>
+            <button type="submit" class="modal-submit">Verify Email ✓</button>
+        </form>
+        <button class="register-link" onclick="closeVerifyEmailModal(); openLogin();">← Back to login</button>
+    </div>
+</div>
+
+
+<!-- =====================================================
+     FORGOT PASSWORD MODAL
+===================================================== -->
+
+<div id="forgotPasswordModal" class="modal hidden">
+    <div class="modal-card" style="max-width:430px;">
+        <button class="modal-close" onclick="closeForgotPassword()">×</button>
+        <div class="modal-icon" style="background:#fef3c7; color:#b45309;">🔑</div>
+        <h2>Reset Password</h2>
+        <p>Enter your registered email or username to reset your password.</p>
+        <form id="forgotRequestForm">
+            <label for="forgotIdentifier">Email or Username</label>
+            <input type="text" id="forgotIdentifier" placeholder="Enter email or username" required>
+            <button type="submit" class="modal-submit">Send Reset Code</button>
+        </form>
+
+        <div id="forgotResetDemoBanner" class="demo-code-banner hidden" style="margin-top:12px;"></div>
+
+        <form id="forgotResetForm" class="hidden" style="margin-top:12px;">
+            <label for="forgotCodeInput">6-Digit Reset Code</label>
+            <input type="text" id="forgotCodeInput" placeholder="Enter reset code" maxlength="6" required>
+            <label for="forgotNewPass">New Password</label>
+            <div class="password-input-wrap">
+                <input type="password" id="forgotNewPass" placeholder="8–64 chars (A-Z, a-z, 0-9, symbol)" required>
+                <button type="button" class="btn-toggle-pass" onclick="togglePasswordVisibility('forgotNewPass', this)">👁️</button>
+            </div>
+            <label for="forgotConfirmPass">Confirm New Password</label>
+            <input type="password" id="forgotConfirmPass" placeholder="Re-enter new password" required>
+            <div id="forgotErrorMsg" class="auth-inline-error hidden"></div>
+            <button type="submit" class="modal-submit">Update Password</button>
+        </form>
+
+        <button class="register-link" onclick="closeForgotPassword(); openLogin();">← Back to login</button>
+    </div>
 </div>
 
 
@@ -1715,7 +1855,7 @@
 
 </footer>
 
-<script src="script.js?v=20261229d"></script>
+<script src="script.js?v=20261229e"></script>
 
 </body>
 </html>

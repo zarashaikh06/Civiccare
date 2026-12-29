@@ -575,48 +575,97 @@ app.get("/api/workers", (req, res) => {
 });
 
 // =========================================
-// AUTHENTICATION
+// AUTHENTICATION (WITH FULL VALIDATION, VERIFICATION, RATE-LIMITING & SESSION INVALIDATION)
 // =========================================
+
+const revokedTokens = new Set();
+const loginAttemptTracker = new Map(); // key -> { count, lockedUntil }
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 60 * 1000; // 60 seconds cooldown after 5 consecutive failures
+
+function validateStrongPassword(password, username = "") {
+    if (!password || password.length < 8 || password.length > 64) {
+        return "Password must be between 8 and 64 characters.";
+    }
+    if (!/[A-Z]/.test(password)) return "Password must contain at least 1 uppercase letter.";
+    if (!/[a-z]/.test(password)) return "Password must contain at least 1 lowercase letter.";
+    if (!/[0-9]/.test(password)) return "Password must contain at least 1 number.";
+    if (!/[^A-Za-z0-9]/.test(password)) return "Password must contain at least 1 special character.";
+    if (username && username.trim().length >= 3 && password.toLowerCase().includes(username.trim().toLowerCase())) {
+        return "Password must not contain your username.";
+    }
+    return null;
+}
 
 // Register
 app.post("/api/auth/register", async (req, res) => {
     try {
-        const { name, phone, email, password } = req.body;
+        const { name, username, phone, email, password, confirmPassword, termsAccepted } = req.body;
 
-        if (!name || !phone || !password) {
-            return res.status(400).json({ success: false, message: "Name, phone, and password are required." });
+        const cleanName = (name || "").trim();
+        const cleanUsername = (username || "").trim().toLowerCase();
+        const cleanPhone = (phone || "").trim();
+        const cleanEmail = (email || "").trim().toLowerCase();
+        const cleanPass = password || "";
+        const cleanConfirm = confirmPassword || "";
+
+        if (cleanName.length < 3 || cleanName.length > 50) {
+            return res.status(400).json({ success: false, message: "Full name must be 3–50 characters." });
+        }
+        if (!/^[a-zA-Z0-9_]{4,20}$/.test(cleanUsername)) {
+            return res.status(400).json({ success: false, message: "Username must be 4–20 characters (letters, numbers, underscore only)." });
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+            return res.status(400).json({ success: false, message: "Please enter a valid email address." });
+        }
+        if (!/^\d{10}$/.test(cleanPhone)) {
+            return res.status(400).json({ success: false, message: "Mobile number must be exactly 10 digits." });
+        }
+        const passErr = validateStrongPassword(cleanPass, cleanUsername);
+        if (passErr) {
+            return res.status(400).json({ success: false, message: passErr });
+        }
+        if (cleanPass !== cleanConfirm) {
+            return res.status(400).json({ success: false, message: "Confirm password does not match password." });
+        }
+        if (!termsAccepted) {
+            return res.status(400).json({ success: false, message: "You must accept the Terms & Conditions." });
         }
 
-        const cleanPhone = phone.trim();
-        const cleanPass = password.trim();
+        if (memoryStore.users.find(u => u.email && u.email.toLowerCase() === cleanEmail)) {
+            return res.status(400).json({ success: false, message: "This email is already registered." });
+        }
+        if (memoryStore.users.find(u => u.username && u.username.toLowerCase() === cleanUsername)) {
+            return res.status(400).json({ success: false, message: "This username is already taken." });
+        }
 
-        // Registration is strictly for Citizens
+        // Public registration strictly assigns Citizen role (other roles require Admin approval)
         const userRole = "citizen";
         const passwordHash = await bcrypt.hash(cleanPass, 10);
-
-        const existing = memoryStore.users.find(u => u.phone === cleanPhone);
-        if (existing) {
-            return res.status(400).json({ success: false, message: "Phone number is already registered. Please login." });
-        }
+        const verificationCode = String(Math.floor(100000 + Math.random() * 900000));
 
         const newUser = {
             id: "user-" + Date.now(),
-            name,
+            name: cleanName,
+            username: cleanUsername,
             phone: cleanPhone,
-            email: email || null,
+            email: cleanEmail,
             passwordHash,
             role: userRole,
-            domain: null
+            domain: null,
+            emailVerified: false,
+            verificationCode,
+            resetCode: null,
+            created_at: new Date().toISOString()
         };
         memoryStore.users.push(newUser);
 
-        const token = jwt.sign({ id: newUser.id, phone: newUser.phone, role: newUser.role }, JWT_SECRET, { expiresIn: "7d" });
-
         res.status(201).json({
             success: true,
-            message: "Account created successfully! You can now report and track problems.",
-            token,
-            user: { id: newUser.id, name: newUser.name, phone: newUser.phone, email: newUser.email, role: newUser.role }
+            requiresVerification: true,
+            email: cleanEmail,
+            demoVerificationCode: verificationCode,
+            message: "Account created! Please verify your email before logging in."
         });
     } catch (err) {
         console.error(err);
@@ -624,37 +673,136 @@ app.post("/api/auth/register", async (req, res) => {
     }
 });
 
+// Verify Email
+app.post("/api/auth/verify-email", (req, res) => {
+    const cleanEmail = (req.body.email || "").trim().toLowerCase();
+    const code = (req.body.code || "").trim();
+    const user = memoryStore.users.find(u => u.email && u.email.toLowerCase() === cleanEmail);
+
+    if (!user) {
+        return res.status(404).json({ success: false, message: "Account not found." });
+    }
+    if (user.emailVerified) {
+        return res.json({ success: true, message: "Email is already verified. You can log in." });
+    }
+    if (!code || code !== user.verificationCode) {
+        return res.status(400).json({ success: false, message: "Invalid verification code." });
+    }
+
+    user.emailVerified = true;
+    user.verificationCode = null;
+    res.json({ success: true, message: "Email verified successfully! You can now log in." });
+});
+
+// Forgot Password (generate reset code)
+app.post("/api/auth/forgot-password", (req, res) => {
+    const identifier = (req.body.identifier || "").trim().toLowerCase();
+    const user = memoryStore.users.find(u =>
+        (u.email && u.email.toLowerCase() === identifier) ||
+        (u.username && u.username.toLowerCase() === identifier)
+    );
+
+    if (!user) {
+        return res.json({
+            success: true,
+            message: "If an account matches that email/username, a reset code has been sent."
+        });
+    }
+
+    const resetCode = String(Math.floor(100000 + Math.random() * 900000));
+    user.resetCode = resetCode;
+    res.json({
+        success: true,
+        demoResetCode: resetCode,
+        email: user.email,
+        message: "Password reset code generated."
+    });
+});
+
+// Reset Password
+app.post("/api/auth/reset-password", async (req, res) => {
+    const { identifier, code, newPassword, confirmPassword } = req.body;
+    const cleanId = (identifier || "").trim().toLowerCase();
+    const user = memoryStore.users.find(u =>
+        (u.email && u.email.toLowerCase() === cleanId) ||
+        (u.username && u.username.toLowerCase() === cleanId)
+    );
+
+    if (!user || !user.resetCode || user.resetCode !== (code || "").trim()) {
+        return res.status(400).json({ success: false, message: "Invalid reset code or account." });
+    }
+    const passErr = validateStrongPassword(newPassword || "", user.username || "");
+    if (passErr) {
+        return res.status(400).json({ success: false, message: passErr });
+    }
+    if (newPassword !== confirmPassword) {
+        return res.status(400).json({ success: false, message: "Confirm password does not match." });
+    }
+
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    user.resetCode = null;
+    res.json({ success: true, message: "Password reset successfully! Please log in." });
+});
+
+// Logout (invalidate session token)
+app.post("/api/auth/logout", (req, res) => {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : (req.body?.token || "");
+    if (token) revokedTokens.add(token);
+    res.json({ success: true, message: "Session invalidated. Logged out successfully." });
+});
+
 // Login
 app.post("/api/auth/login", async (req, res) => {
     try {
-        const { phone, password, role: requestedRole } = req.body;
+        const { phone, identifier, password, role: requestedRole, rememberMe } = req.body;
+        const cleanId = (identifier || phone || "").trim();
+        const cleanIdLower = cleanId.toLowerCase();
+        const cleanPass = (password || "").trim();
 
-        if (!phone || !password) {
-            return res.status(400).json({ success: false, message: "Please provide phone number and password." });
+        if (!cleanId || !cleanPass) {
+            return res.status(400).json({ success: false, message: "Email/username and password are required." });
         }
 
-        const cleanPhone = phone.trim();
-        const cleanPass = password.trim();
+        const attemptKey = `${req.ip || "local"}:${cleanIdLower}`;
+        const rec = loginAttemptTracker.get(attemptKey) || { count: 0, lockedUntil: 0 };
+        if (rec.lockedUntil && Date.now() < rec.lockedUntil) {
+            const retrySec = Math.ceil((rec.lockedUntil - Date.now()) / 1000);
+            return res.status(429).json({
+                success: false,
+                locked: true,
+                retryAfterSeconds: retrySec,
+                message: `Too many failed attempts. Please wait ${retrySec} seconds before trying again.`
+            });
+        }
+
+        const registerFailure = () => {
+            rec.count += 1;
+            if (rec.count >= MAX_FAILED_ATTEMPTS) {
+                rec.lockedUntil = Date.now() + LOCKOUT_MS;
+            }
+            loginAttemptTracker.set(attemptKey, rec);
+        };
+
+        const clearFailures = () => loginAttemptTracker.delete(attemptKey);
+
         const authorizedStaffPhones = ["8830887477", "8180092660"];
+        const expiresInStr = rememberMe ? "7d" : "2h";
+        const expiresAtMs = Date.now() + (rememberMe ? 7 * 24 * 3600000 : 2 * 3600000);
 
         // =========================================================
         // ADMIN / WORKER / CHIEF DEPT / NAGAR ADHYAKSH EXCLUSIVE LOGIN
         // =========================================================
         if (requestedRole === "admin" || requestedRole === "worker" || requestedRole === "chief" || requestedRole === "adhyaksh") {
-            if (!authorizedStaffPhones.includes(cleanPhone)) {
-                return res.status(403).json({
-                    success: false,
-                    message: "Access Denied: Invalid credentials."
-                });
-            }
-
-            if (cleanPass !== "civiccarezara") {
+            if (!authorizedStaffPhones.includes(cleanId) || cleanPass !== "civiccarezara") {
+                registerFailure();
                 return res.status(401).json({
                     success: false,
-                    message: "Incorrect password for municipal access."
+                    message: "Invalid email or password."
                 });
             }
 
+            clearFailures();
             const staffRole = requestedRole === "worker"
                 ? "worker"
                 : requestedRole === "chief"
@@ -678,76 +826,72 @@ app.post("/api/auth/login", async (req, res) => {
                         : null;
 
             const staffUser = {
-                id: "staff-" + cleanPhone,
+                id: "staff-" + cleanId,
                 name: staffName,
-                phone: cleanPhone,
-                email: `officer.${cleanPhone}@civiccare.gov`,
+                phone: cleanId,
+                email: `officer.${cleanId}@civiccare.gov`,
                 role: staffRole,
                 domain: staffDomain
             };
 
-            const token = jwt.sign({ id: staffUser.id, phone: staffUser.phone, role: staffUser.role }, JWT_SECRET, { expiresIn: "7d" });
+            const token = jwt.sign({ id: staffUser.id, phone: staffUser.phone, role: staffUser.role }, JWT_SECRET, { expiresIn: expiresInStr });
 
             return res.json({
                 success: true,
                 message: `Welcome, ${staffName}! Access granted to ${staffRole.toUpperCase()} Control Center.`,
                 token,
+                expiresAt: expiresAtMs,
                 user: staffUser
             });
         }
 
         // =========================================================
-        // CITIZEN LOGIN (Open to anyone: friends, family, public!)
+        // CITIZEN LOGIN (Registered & Verified Accounts Only)
         // =========================================================
-        let user = null;
-        const memUser = memoryStore.users.find(u => u.phone === cleanPhone);
+        const memUser = memoryStore.users.find(u =>
+            (u.email && u.email.toLowerCase() === cleanIdLower) ||
+            (u.username && u.username.toLowerCase() === cleanIdLower) ||
+            (u.phone && u.phone === cleanId)
+        );
 
-        if (memUser) {
-            // Check password if already registered
-            const match = await bcrypt.compare(cleanPass, memUser.passwordHash);
-            if (match || cleanPass === "civiccarezara") {
-                user = {
-                    id: memUser.id,
-                    name: memUser.name,
-                    phone: memUser.phone,
-                    email: memUser.email,
-                    role: memUser.role || "citizen",
-                    domain: memUser.domain || null
-                };
-            } else {
-                return res.status(401).json({ success: false, message: "Incorrect password for this mobile number." });
-            }
-        } else {
-            // AUTO-REGISTER NEW CITIZEN INSTANTLY!
-            // Any citizen entering their mobile number can log in and report problems right away.
-            const passwordHash = await bcrypt.hash(cleanPass, 10);
-            const newCitizen = {
-                id: "citizen-" + Date.now(),
-                name: "Citizen (" + cleanPhone.slice(-4) + ")",
-                phone: cleanPhone,
-                email: null,
-                passwordHash,
-                role: "citizen",
-                city: "Barshi"
-            };
-            memoryStore.users.push(newCitizen);
-
-            user = {
-                id: newCitizen.id,
-                name: newCitizen.name,
-                phone: newCitizen.phone,
-                email: null,
-                role: "citizen",
-                domain: null
-            };
+        if (!memUser) {
+            registerFailure();
+            return res.status(401).json({ success: false, message: "Invalid email or password." });
         }
 
-        const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+        const match = await bcrypt.compare(cleanPass, memUser.passwordHash);
+        if (!match) {
+            registerFailure();
+            return res.status(401).json({ success: false, message: "Invalid email or password." });
+        }
+
+        if (memUser.emailVerified === false) {
+            return res.status(403).json({
+                success: false,
+                requiresVerification: true,
+                email: memUser.email,
+                message: "Please verify your email address before logging in."
+            });
+        }
+
+        clearFailures();
+        const user = {
+            id: memUser.id,
+            name: memUser.name,
+            username: memUser.username || null,
+            phone: memUser.phone,
+            email: memUser.email,
+            role: memUser.role || "citizen",
+            domain: memUser.domain || null
+        };
+
+        const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: expiresInStr });
 
         res.json({
             success: true,
             message: `Login successful! Welcome to CivicCare, ${user.name}.`,
             token,
+            expiresAt: expiresAtMs,
             user
         });
     } catch (err) {

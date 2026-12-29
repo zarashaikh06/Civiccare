@@ -3563,15 +3563,202 @@ function quickLoginRole(role) {
     switchLoginRole(role);
 }
 
+/* =========================================================
+   ADVANCED AUTH HELPERS: PASSWORD STRENGTH, CAPTCHA, LOCKOUT,
+   EMAIL VERIFICATION, FORGOT PASSWORD & SESSION EXPIRY
+========================================================= */
+
+let failedLoginCount = 0;
+let loginLockedUntil = 0;
+let loginLockoutInterval = null;
+let currentCaptchaAnswer = null;
+let sessionExpiryTimer = null;
+
+function togglePasswordVisibility(inputId, btn) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const isPass = input.type === "password";
+    input.type = isPass ? "text" : "password";
+    if (btn) btn.textContent = isPass ? "🙈" : "👁️";
+}
+
+function validateStrongPasswordClient(password, username = "") {
+    const checks = {
+        len: password.length >= 8 && password.length <= 64,
+        upper: /[A-Z]/.test(password),
+        lower: /[a-z]/.test(password),
+        num: /[0-9]/.test(password),
+        spec: /[^A-Za-z0-9]/.test(password),
+        noUser: !username || username.trim().length < 3 || !password.toLowerCase().includes(username.trim().toLowerCase())
+    };
+    let error = null;
+    if (!checks.len) error = "Password must be 8–64 characters.";
+    else if (!checks.upper) error = "Password needs at least 1 uppercase letter (A–Z).";
+    else if (!checks.lower) error = "Password needs at least 1 lowercase letter (a–z).";
+    else if (!checks.num) error = "Password needs at least 1 number (0–9).";
+    else if (!checks.spec) error = "Password needs at least 1 special character (@#$%!).";
+    else if (!checks.noUser) error = "Password must not contain your username.";
+    return { checks, error, valid: !error };
+}
+
+function updatePasswordStrengthUI() {
+    const pw = document.getElementById("registerPassword")?.value || "";
+    const uname = document.getElementById("registerUsername")?.value || "";
+    const { checks } = validateStrongPasswordClient(pw, uname);
+
+    const setRule = (id, ok) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("ok", ok);
+    };
+    setRule("pwRuleLen", checks.len);
+    setRule("pwRuleUpper", checks.upper);
+    setRule("pwRuleLower", checks.lower);
+    setRule("pwRuleNum", checks.num);
+    setRule("pwRuleSpec", checks.spec);
+    setRule("pwRuleNoUser", checks.noUser);
+
+    const score = Object.values(checks).filter(Boolean).length;
+    const bar = document.getElementById("pwStrengthBar");
+    const txt = document.getElementById("pwStrengthText");
+    if (!bar || !txt) return;
+
+    if (!pw) {
+        bar.style.width = "0%";
+        txt.textContent = "Strength: —";
+        return;
+    }
+    const levels = [
+        { pct: "20%", color: "#ef4444", label: "Very Weak" },
+        { pct: "35%", color: "#f97316", label: "Weak" },
+        { pct: "55%", color: "#eab308", label: "Fair" },
+        { pct: "78%", color: "#3b82f6", label: "Good" },
+        { pct: "100%", color: "#16a34a", label: "Strong ✓" }
+    ];
+    const idx = Math.min(4, Math.max(0, score - 2));
+    bar.style.width = levels[idx].pct;
+    bar.style.background = levels[idx].color;
+    txt.textContent = `Strength: ${levels[idx].label}`;
+    txt.style.color = levels[idx].color;
+}
+
+function showAuthError(id, msg) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!msg) {
+        el.classList.add("hidden");
+        el.textContent = "";
+    } else {
+        el.textContent = msg;
+        el.classList.remove("hidden");
+    }
+}
+
+function generateLoginCaptcha() {
+    const a = Math.floor(Math.random() * 9) + 2;
+    const b = Math.floor(Math.random() * 9) + 1;
+    currentCaptchaAnswer = String(a + b);
+    const q = document.getElementById("captchaQuestion");
+    const inp = document.getElementById("loginCaptchaInput");
+    if (q) q.textContent = `${a} + ${b} = ?`;
+    if (inp) inp.value = "";
+}
+
+function updateLockoutUI() {
+    const banner = document.getElementById("loginLockoutMsg");
+    const btn = document.getElementById("loginSubmitBtn");
+    if (!banner || !btn) return;
+
+    const remaining = Math.ceil((loginLockedUntil - Date.now()) / 1000);
+    if (remaining > 0) {
+        banner.textContent = `⏳ Too many failed attempts. Please wait ${remaining}s before trying again.`;
+        banner.classList.remove("hidden");
+        btn.disabled = true;
+    } else {
+        banner.classList.add("hidden");
+        btn.disabled = false;
+        if (loginLockoutInterval) {
+            clearInterval(loginLockoutInterval);
+            loginLockoutInterval = null;
+        }
+    }
+}
+
+function recordFailedLoginAttempt() {
+    failedLoginCount += 1;
+    if (failedLoginCount >= 3) {
+        document.getElementById("loginCaptchaBox")?.classList.remove("hidden");
+        generateLoginCaptcha();
+    }
+    if (failedLoginCount >= 5) {
+        loginLockedUntil = Date.now() + 60 * 1000;
+        updateLockoutUI();
+        if (loginLockoutInterval) clearInterval(loginLockoutInterval);
+        loginLockoutInterval = setInterval(updateLockoutUI, 1000);
+    }
+}
+
+function resetLoginAttempts() {
+    failedLoginCount = 0;
+    loginLockedUntil = 0;
+    currentCaptchaAnswer = null;
+    document.getElementById("loginCaptchaBox")?.classList.add("hidden");
+    showAuthError("loginErrorMsg", "");
+    updateLockoutUI();
+}
+
+function openVerifyEmailModal(email, demoCode = null) {
+    closeRegister();
+    closeLogin();
+    const modal = document.getElementById("verifyEmailModal");
+    const hidden = document.getElementById("verifyEmailHidden");
+    const sub = document.getElementById("verifyEmailSubtitle");
+    const banner = document.getElementById("verifyDemoCodeBanner");
+    if (hidden) hidden.value = email || "";
+    if (sub) sub.textContent = `Enter the 6-digit verification code sent to ${email || "your email"}.`;
+    if (banner) {
+        if (demoCode) {
+            banner.innerHTML = `📩 Verification Code (Demo Mode): <strong style="letter-spacing:2px; font-size:15px;">${escapeHTML(demoCode)}</strong>`;
+            banner.classList.remove("hidden");
+        } else {
+            banner.classList.add("hidden");
+        }
+    }
+    showAuthError("verifyErrorMsg", "");
+    modal?.classList.remove("hidden");
+}
+
+function closeVerifyEmailModal() {
+    document.getElementById("verifyEmailModal")?.classList.add("hidden");
+}
+
+function openForgotPassword() {
+    closeLogin();
+    document.getElementById("forgotResetForm")?.classList.add("hidden");
+    document.getElementById("forgotResetDemoBanner")?.classList.add("hidden");
+    showAuthError("forgotErrorMsg", "");
+    document.getElementById("forgotPasswordModal")?.classList.remove("hidden");
+}
+
+function closeForgotPassword() {
+    document.getElementById("forgotPasswordModal")?.classList.add("hidden");
+}
+
 function initializeLogin() {
     const form = document.getElementById("loginForm");
     if (!form) return;
 
     form.addEventListener("submit", async function (e) {
         e.preventDefault();
+        showAuthError("loginErrorMsg", "");
 
-        const phone = document.getElementById("loginPhone")?.value.trim();
-        const password = document.getElementById("loginPassword")?.value.trim();
+        if (Date.now() < loginLockedUntil) {
+            updateLockoutUI();
+            return;
+        }
+
+        const identifier = document.getElementById("loginPhone")?.value.trim();
+        const password = document.getElementById("loginPassword")?.value || "";
+        const rememberMe = Boolean(document.getElementById("loginRememberMe")?.checked);
         const activeTab = document.querySelector(".role-tab.active");
         const selectedRole = activeTab?.id === "tabRoleAdmin"
             ? "admin"
@@ -3584,56 +3771,74 @@ function initializeLogin() {
                         : "citizen";
         const authorizedStaffPhones = ["8830887477", "8180092660"];
 
-        if (!phone || !password) {
-            showToast("Please provide phone and password.", "error");
+        if (!identifier || !password) {
+            showAuthError("loginErrorMsg", "Email/username and password are required.");
             return;
         }
 
-        // Strict Client-Side Gatekeeper for Admin, Worker, Chief Dept & Nagar Adhyaksh
-        if (["admin", "worker", "chief", "adhyaksh"].includes(selectedRole)) {
-            if (!authorizedStaffPhones.includes(phone)) {
-                showToast("Access Denied: Invalid credentials.", "error");
-                document.getElementById("loginPhone")?.focus();
-                return;
-            }
-
-            if (password !== "civiccarezara") {
-                showToast("Access Denied: Incorrect password.", "error");
-                document.getElementById("loginPassword")?.focus();
+        // Check CAPTCHA if required (after 3+ failed attempts)
+        const captchaBox = document.getElementById("loginCaptchaBox");
+        if (captchaBox && !captchaBox.classList.contains("hidden")) {
+            const userAns = (document.getElementById("loginCaptchaInput")?.value || "").trim();
+            if (userAns !== currentCaptchaAnswer) {
+                showAuthError("loginErrorMsg", "Incorrect CAPTCHA answer. Please try again.");
+                generateLoginCaptcha();
                 return;
             }
         }
+
+        // Strict Client-Side Gatekeeper for Staff Roles
+        if (["admin", "worker", "chief", "adhyaksh"].includes(selectedRole)) {
+            if (!authorizedStaffPhones.includes(identifier) || password !== "civiccarezara") {
+                recordFailedLoginAttempt();
+                showAuthError("loginErrorMsg", "Invalid email or password.");
+                return;
+            }
+        }
+
+        const expiresAt = Date.now() + (rememberMe ? 7 * 24 * 3600000 : 2 * 3600000);
 
         try {
             const res = await fetch(`${API}/auth/login`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ phone, password, role: selectedRole })
+                body: JSON.stringify({ identifier, phone: identifier, password, role: selectedRole, rememberMe })
             });
 
             const data = await res.json().catch(() => null);
 
             if (res.ok && data?.success && data?.user) {
+                resetLoginAttempts();
                 currentUser = data.user;
                 localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
                 localStorage.setItem("civiccare_token", data.token || "token");
+                localStorage.setItem("civiccare_session_expires_at", String(data.expiresAt || expiresAt));
                 closeLogin();
                 restoreLogin();
                 document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
                 showToast(data.message || `Welcome, ${currentUser.name}! 👋`, "success");
                 fetchNotifications();
                 return;
+            } else if (data?.requiresVerification) {
+                openVerifyEmailModal(data.email || identifier);
+                showToast(data.message || "Please verify your email first.", "info");
+                return;
+            } else if (res.status === 429 && data?.retryAfterSeconds) {
+                loginLockedUntil = Date.now() + data.retryAfterSeconds * 1000;
+                updateLockoutUI();
+                return;
             } else if (!res.ok) {
-                showToast(data?.message || "Invalid login credentials.", "error");
+                recordFailedLoginAttempt();
+                showAuthError("loginErrorMsg", "Invalid email or password.");
                 return;
             }
         } catch {
-            // Network failure fallback ONLY if backend is completely unreachable
+            // Offline fallback ONLY if backend is completely unreachable
         }
 
-        // Strict Offline Fallback
+        // Offline Fallback
         if (["admin", "worker", "chief", "adhyaksh"].includes(selectedRole)) {
-            if (authorizedStaffPhones.includes(phone) && password === "civiccarezara") {
+            if (authorizedStaffPhones.includes(identifier) && password === "civiccarezara") {
                 const staffName = selectedRole === "admin"
                     ? "Zarafatema Shaikh (Administrator)"
                     : selectedRole === "chief"
@@ -3642,7 +3847,7 @@ function initializeLogin() {
                             ? "Zarafatema Shaikh (Nagar Adhyaksh)"
                             : "Zarafatema Shaikh (Field Officer)";
                 currentUser = {
-                    phone,
+                    phone: identifier,
                     name: staffName,
                     role: selectedRole,
                     domain: selectedRole === "worker"
@@ -3654,20 +3859,34 @@ function initializeLogin() {
                                 : null
                 };
             } else {
-                showToast("Access Denied: Unauthorized municipal credentials.", "error");
+                recordFailedLoginAttempt();
+                showAuthError("loginErrorMsg", "Invalid email or password.");
                 return;
             }
         } else {
-            // Citizen login (open to all: friends, family, public)
-            currentUser = {
-                phone,
-                name: `Citizen (${phone.slice(-4)})`,
-                role: "citizen",
-                domain: null
-            };
+            // Registered citizen check in localStorage fallback
+            const localUsers = JSON.parse(localStorage.getItem("civiccare_local_users") || "[]");
+            const idLower = identifier.toLowerCase();
+            const found = localUsers.find(u =>
+                (u.email && u.email.toLowerCase() === idLower) ||
+                (u.username && u.username.toLowerCase() === idLower) ||
+                (u.phone === identifier)
+            );
+            if (!found || found.password !== password) {
+                recordFailedLoginAttempt();
+                showAuthError("loginErrorMsg", "Invalid email or password.");
+                return;
+            }
+            if (!found.emailVerified) {
+                openVerifyEmailModal(found.email, found.verificationCode);
+                return;
+            }
+            currentUser = { name: found.name, username: found.username, phone: found.phone, email: found.email, role: "citizen", domain: null };
         }
 
+        resetLoginAttempts();
         localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
+        localStorage.setItem("civiccare_session_expires_at", String(expiresAt));
         closeLogin();
         restoreLogin();
         document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
@@ -3676,55 +3895,233 @@ function initializeLogin() {
     });
 }
 
+function initializeVerifyAndForgot() {
+    const verifyForm = document.getElementById("verifyEmailForm");
+    if (verifyForm) {
+        verifyForm.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            showAuthError("verifyErrorMsg", "");
+            const email = (document.getElementById("verifyEmailHidden")?.value || "").trim().toLowerCase();
+            const code = (document.getElementById("verifyCodeInput")?.value || "").trim();
+
+            try {
+                const res = await fetch(`${API}/auth/verify-email`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, code })
+                });
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.success) {
+                    closeVerifyEmailModal();
+                    openLogin();
+                    showToast("Email verified! You can now log in 🎉", "success");
+                    return;
+                }
+                showAuthError("verifyErrorMsg", data?.message || "Invalid verification code.");
+                return;
+            } catch {
+                // Local fallback
+            }
+
+            const localUsers = JSON.parse(localStorage.getItem("civiccare_local_users") || "[]");
+            const u = localUsers.find(x => x.email && x.email.toLowerCase() === email);
+            if (!u || u.verificationCode !== code) {
+                showAuthError("verifyErrorMsg", "Invalid verification code.");
+                return;
+            }
+            u.emailVerified = true;
+            u.verificationCode = null;
+            localStorage.setItem("civiccare_local_users", JSON.stringify(localUsers));
+            closeVerifyEmailModal();
+            openLogin();
+            showToast("Email verified! You can now log in 🎉", "success");
+        });
+    }
+
+    const forgotReq = document.getElementById("forgotRequestForm");
+    if (forgotReq) {
+        forgotReq.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            const identifier = (document.getElementById("forgotIdentifier")?.value || "").trim();
+            const banner = document.getElementById("forgotResetDemoBanner");
+            const resetForm = document.getElementById("forgotResetForm");
+
+            try {
+                const res = await fetch(`${API}/auth/forgot-password`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ identifier })
+                });
+                const data = await res.json().catch(() => null);
+                if (data?.demoResetCode && banner) {
+                    banner.innerHTML = `🔑 Reset Code (Demo Mode): <strong style="letter-spacing:2px;">${escapeHTML(data.demoResetCode)}</strong>`;
+                    banner.classList.remove("hidden");
+                }
+                resetForm?.classList.remove("hidden");
+                showToast(data?.message || "If the account exists, a reset code was generated.", "info");
+                return;
+            } catch {
+                // Local fallback
+            }
+
+            const localUsers = JSON.parse(localStorage.getItem("civiccare_local_users") || "[]");
+            const idLower = identifier.toLowerCase();
+            const u = localUsers.find(x => (x.email || "").toLowerCase() === idLower || (x.username || "").toLowerCase() === idLower);
+            if (u) {
+                u.resetCode = String(Math.floor(100000 + Math.random() * 900000));
+                localStorage.setItem("civiccare_local_users", JSON.stringify(localUsers));
+                if (banner) {
+                    banner.innerHTML = `🔑 Reset Code (Demo Mode): <strong style="letter-spacing:2px;">${u.resetCode}</strong>`;
+                    banner.classList.remove("hidden");
+                }
+            }
+            resetForm?.classList.remove("hidden");
+            showToast("If the account exists, a reset code was generated.", "info");
+        });
+    }
+
+    const forgotReset = document.getElementById("forgotResetForm");
+    if (forgotReset) {
+        forgotReset.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            showAuthError("forgotErrorMsg", "");
+            const identifier = (document.getElementById("forgotIdentifier")?.value || "").trim();
+            const code = (document.getElementById("forgotCodeInput")?.value || "").trim();
+            const newPassword = document.getElementById("forgotNewPass")?.value || "";
+            const confirmPassword = document.getElementById("forgotConfirmPass")?.value || "";
+
+            const pwCheck = validateStrongPasswordClient(newPassword, identifier);
+            if (!pwCheck.valid) {
+                showAuthError("forgotErrorMsg", pwCheck.error);
+                return;
+            }
+            if (newPassword !== confirmPassword) {
+                showAuthError("forgotErrorMsg", "Confirm password does not match.");
+                return;
+            }
+
+            try {
+                const res = await fetch(`${API}/auth/reset-password`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ identifier, code, newPassword, confirmPassword })
+                });
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.success) {
+                    closeForgotPassword();
+                    openLogin();
+                    showToast("Password reset successfully! Please log in.", "success");
+                    return;
+                }
+                showAuthError("forgotErrorMsg", data?.message || "Invalid reset code.");
+                return;
+            } catch {
+                // Local fallback
+            }
+
+            const localUsers = JSON.parse(localStorage.getItem("civiccare_local_users") || "[]");
+            const idLower = identifier.toLowerCase();
+            const u = localUsers.find(x => (x.email || "").toLowerCase() === idLower || (x.username || "").toLowerCase() === idLower);
+            if (!u || u.resetCode !== code) {
+                showAuthError("forgotErrorMsg", "Invalid reset code.");
+                return;
+            }
+            u.password = newPassword;
+            u.resetCode = null;
+            localStorage.setItem("civiccare_local_users", JSON.stringify(localUsers));
+            closeForgotPassword();
+            openLogin();
+            showToast("Password reset successfully! Please log in.", "success");
+        });
+    }
+}
+
 function initializeRegister() {
+    initializeVerifyAndForgot();
     const form = document.getElementById("registerForm");
     if (!form) return;
 
     form.addEventListener("submit", async function (e) {
         e.preventDefault();
+        showAuthError("registerErrorMsg", "");
 
-        const name = document.getElementById("registerName")?.value.trim();
-        const phone = document.getElementById("registerPhone")?.value.trim();
-        const email = document.getElementById("registerEmail")?.value.trim();
+        const name = (document.getElementById("registerName")?.value || "").trim();
+        const username = (document.getElementById("registerUsername")?.value || "").trim().toLowerCase();
+        const email = (document.getElementById("registerEmail")?.value || "").trim().toLowerCase();
+        const phone = (document.getElementById("registerPhone")?.value || "").trim();
+        const password = document.getElementById("registerPassword")?.value || "";
+        const confirmPassword = document.getElementById("registerConfirmPassword")?.value || "";
+        const termsAccepted = Boolean(document.getElementById("registerTerms")?.checked);
         const role = "citizen"; // Strictly citizen for public registration
-        const password = document.getElementById("registerPassword")?.value.trim();
 
-        if (!name || !phone || !password) {
-            showToast("Please fill all required fields.", "error");
+        if (name.length < 3 || name.length > 50) {
+            showAuthError("registerErrorMsg", "Full name must be 3–50 characters.");
             return;
         }
-
-        currentUser = { name, phone, email, role, domain: null };
+        if (!/^[a-zA-Z0-9_]{4,20}$/.test(username)) {
+            showAuthError("registerErrorMsg", "Username must be 4–20 characters (letters, numbers, underscore).");
+            return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            showAuthError("registerErrorMsg", "Please enter a valid email address.");
+            return;
+        }
+        if (!/^\d{10}$/.test(phone)) {
+            showAuthError("registerErrorMsg", "Mobile number must be exactly 10 digits.");
+            return;
+        }
+        const pwCheck = validateStrongPasswordClient(password, username);
+        if (!pwCheck.valid) {
+            showAuthError("registerErrorMsg", pwCheck.error);
+            return;
+        }
+        if (password !== confirmPassword) {
+            showAuthError("registerErrorMsg", "Confirm password does not match password.");
+            return;
+        }
+        if (!termsAccepted) {
+            showAuthError("registerErrorMsg", "You must accept the Terms & Conditions.");
+            return;
+        }
 
         try {
             const res = await fetch(`${API}/auth/register`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name, phone, email, role, password })
+                body: JSON.stringify({ name, username, phone, email, role, password, confirmPassword, termsAccepted })
             });
             const data = await res.json().catch(() => null);
 
-            if (res.ok && data?.success && data?.user) {
-                currentUser = data.user;
-                localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
-                closeRegister();
-                restoreLogin();
-                showToast(`Welcome, ${name}! Your Citizen account is ready. 🎉`, "success");
-                fetchNotifications();
+            if (res.ok && data?.success) {
+                openVerifyEmailModal(email, data.demoVerificationCode);
+                showToast("Account created! Please verify your email code 📧", "success");
                 return;
             } else if (!res.ok) {
-                showToast(data?.message || "Registration failed.", "error");
+                showAuthError("registerErrorMsg", data?.message || "Registration failed.");
                 return;
             }
         } catch {
             // Local fallback
         }
 
-        localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
-        closeRegister();
-        restoreLogin();
-        showToast(`Welcome, ${name}! Your Citizen account is ready. 🎉`, "success");
-        fetchNotifications();
+        const localUsers = JSON.parse(localStorage.getItem("civiccare_local_users") || "[]");
+        if (localUsers.find(u => u.email.toLowerCase() === email)) {
+            showAuthError("registerErrorMsg", "This email is already registered.");
+            return;
+        }
+        if (localUsers.find(u => u.username.toLowerCase() === username)) {
+            showAuthError("registerErrorMsg", "This username is already taken.");
+            return;
+        }
+        const verificationCode = String(Math.floor(100000 + Math.random() * 900000));
+        localUsers.push({
+            id: "user-" + Date.now(),
+            name, username, phone, email, password,
+            role: "citizen", emailVerified: false, verificationCode, resetCode: null
+        });
+        localStorage.setItem("civiccare_local_users", JSON.stringify(localUsers));
+        openVerifyEmailModal(email, verificationCode);
+        showToast("Account created! Please verify your email code 📧", "success");
     });
 }
 
@@ -3754,22 +4151,49 @@ function toggleRegisterDomain(role) {
 
 function restoreLogin() {
     const saved = localStorage.getItem("civiccare_user");
+    const expiresAt = Number(localStorage.getItem("civiccare_session_expires_at") || 0);
     const panel = document.getElementById("userPanel");
     const loginBtn = document.getElementById("navLoginBtn");
+
+    if (saved && expiresAt && Date.now() > expiresAt) {
+        logout(true);
+        return;
+    }
 
     if (!saved) {
         currentUser = { role: "citizen", name: "Guest", phone: null };
         if (panel) panel.classList.add("hidden");
         if (loginBtn) loginBtn.textContent = "Login";
+        if (sessionExpiryTimer) {
+            clearInterval(sessionExpiryTimer);
+            sessionExpiryTimer = null;
+        }
         loadDashboard();
         return;
+    }
+
+    if (!sessionExpiryTimer && expiresAt) {
+        sessionExpiryTimer = setInterval(() => {
+            const exp = Number(localStorage.getItem("civiccare_session_expires_at") || 0);
+            if (exp && Date.now() > exp) {
+                logout(true);
+            }
+        }, 30000);
     }
 
     try {
         currentUser = JSON.parse(saved);
         if (panel) {
             document.getElementById("userName").textContent = currentUser.name || "User";
-            const roleLabel = currentUser.role === "admin" ? "👑 Nagar Palika Admin" : currentUser.role === "worker" ? `👷 Worker (${currentUser.domain || 'Field'})` : "Citizen";
+            const roleLabel = currentUser.role === "admin"
+                ? "👑 Nagar Palika Admin"
+                : currentUser.role === "chief"
+                    ? "🏛️ Chief Department"
+                    : currentUser.role === "adhyaksh"
+                        ? "🎖️ Nagar Adhyaksh"
+                        : currentUser.role === "worker"
+                            ? `👷 Worker (${currentUser.domain || 'Field'})`
+                            : "Citizen";
             document.getElementById("userRole").textContent = roleLabel;
             panel.classList.remove("hidden");
         }
@@ -3788,9 +4212,7 @@ function restoreLogin() {
 
         if (currentUser.phone) {
             const citizenPhoneEl = document.getElementById("citizenPhoneInput");
-            if (citizenPhoneEl) {
-                citizenPhoneEl.value = currentUser.phone;
-            }
+            if (citizenPhoneEl) citizenPhoneEl.value = currentUser.phone;
             const citizenNameEl = document.getElementById("citizenNameInput");
             if (citizenNameEl && currentUser.name && !currentUser.name.includes("Guest")) {
                 citizenNameEl.value = currentUser.name;
@@ -3803,12 +4225,29 @@ function restoreLogin() {
     loadDashboard();
 }
 
-function logout() {
+async function logout(isExpired = false) {
+    const token = localStorage.getItem("civiccare_token") || "";
+    if (token) {
+        try {
+            await fetch(`${API}/auth/logout`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                body: JSON.stringify({ token })
+            });
+        } catch {
+            // Ignore offline errors during logout
+        }
+    }
     localStorage.removeItem("civiccare_user");
     localStorage.removeItem("civiccare_token");
+    localStorage.removeItem("civiccare_session_expires_at");
+    if (sessionExpiryTimer) {
+        clearInterval(sessionExpiryTimer);
+        sessionExpiryTimer = null;
+    }
     currentUser = { role: "citizen", name: "Guest", phone: null };
     restoreLogin();
-    showToast("Logged out successfully.", "info");
+    showToast(isExpired ? "Session expired. Please log in again." : "Logged out successfully.", "info");
 }
 
 /* =========================================================
