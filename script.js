@@ -800,8 +800,9 @@ function autoDetectCityFromGPS() {
         function (pos) {
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
-            gps = { lat, lng };
-            updateGPSUI(lat, lng);
+            const accuracy = Math.round(pos.coords.accuracy || 0);
+            gps = { lat, lng, accuracy };
+            updateGPSUI(lat, lng, accuracy);
             startGPSAutoOffTimer();
 
             let closest = defaultMunicipalities[0];
@@ -1193,8 +1194,9 @@ function createLocalComplaint(description, address, citizenName, citizenPhone, a
         category: selectedCategory,
         description: description,
         address: address || `Reported in ${selectedCity}`,
-        latitude: gps ? gps.lat : 18.2333,
-        longitude: gps ? gps.lng : 75.6948,
+        latitude: gps ? gps.lat : null,
+        longitude: gps ? gps.lng : null,
+        gps_accuracy: gps?.accuracy || null,
         status: "submitted",
         priority: pr,
         sla_hours: slaHours,
@@ -2447,18 +2449,40 @@ function playWorkerVoiceAlerts(forcePlay = false) {
     }
 }
 
+function buildMapsPlaceQuery(c) {
+    let cleanAddr = (c?.address || "").trim();
+    const city = (c?.city || c?.municipality_name || "Barshi").trim();
+    if (cleanAddr.length >= 4) {
+        if (city && !cleanAddr.toLowerCase().includes(city.toLowerCase())) {
+            cleanAddr = `${cleanAddr}, ${city}`;
+        }
+        return cleanAddr;
+    }
+    return city || "Barshi, Maharashtra";
+}
+
 function getGoogleMapsUrl(c) {
-    if (c && c.latitude && c.longitude) {
+    const cleanAddr = (c?.address || "").trim();
+    if (cleanAddr.length >= 4) {
+        return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(buildMapsPlaceQuery(c))}&travelmode=driving`;
+    }
+    const hasAccurateGps = c && c.latitude && c.longitude && (!c.gps_accuracy || c.gps_accuracy <= 500);
+    if (hasAccurateGps) {
         return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.latitude},${c.longitude}`)}&travelmode=driving`;
     }
-    const place = [c?.address, c?.city || c?.municipality_name || "Barshi"].filter(Boolean).join(", ");
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place || "Barshi, Maharashtra")}&travelmode=driving`;
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(buildMapsPlaceQuery(c))}&travelmode=driving`;
 }
 
 function getGoogleMapsEmbedUrl(c) {
-    const query = (c && c.latitude && c.longitude)
-        ? `${c.latitude},${c.longitude}`
-        : ([c?.address, c?.city || c?.municipality_name || "Barshi"].filter(Boolean).join(", ") || "Barshi, Maharashtra");
+    const cleanAddr = (c?.address || "").trim();
+    let query;
+    if (cleanAddr.length >= 4) {
+        query = buildMapsPlaceQuery(c);
+    } else if (c && c.latitude && c.longitude && (!c.gps_accuracy || c.gps_accuracy <= 500)) {
+        query = `${c.latitude},${c.longitude}`;
+    } else {
+        query = buildMapsPlaceQuery(c);
+    }
     return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
 }
 
@@ -4188,10 +4212,14 @@ function getGPS() {
 
     navigator.geolocation.getCurrentPosition(
         function (pos) {
-            gps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-            updateGPSUI(gps.lat, gps.lng);
+            gps = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy || 0) };
+            updateGPSUI(gps.lat, gps.lng, gps.accuracy);
             startGPSAutoOffTimer();
-            showToast("Live GPS verified 📍 (Auto-turns OFF in 5 minutes)", "success");
+            if (gps.accuracy > 500) {
+                showToast(`⚠️ Approximate location (±${gps.accuracy}m via Wi-Fi/IP). Please also type your exact address.`, "info");
+            } else {
+                showToast(`Live GPS verified (±${gps.accuracy}m) 📍`, "success");
+            }
         },
         function (err) {
             console.error(err);
@@ -4202,10 +4230,13 @@ function getGPS() {
     );
 }
 
-function updateGPSUI(lat, lng) {
+function updateGPSUI(lat, lng, accuracy = null) {
     const status = document.getElementById("gpsStatus");
     const coordinates = document.getElementById("coordinates");
-    if (status) status.textContent = "Location verified via Live GPS ✓ (Active)";
+    const accLabel = accuracy !== null
+        ? (accuracy <= 500 ? ` (±${accuracy}m • Accurate)` : ` (±${accuracy}m • Approx Wi-Fi/IP — type exact address too)`)
+        : "";
+    if (status) status.textContent = `Location verified via Live GPS ✓${accLabel}`;
     if (coordinates) coordinates.textContent = `Latitude: ${lat.toFixed(6)} • Longitude: ${lng.toFixed(6)}`;
 }
 
