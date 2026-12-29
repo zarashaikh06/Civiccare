@@ -1142,14 +1142,6 @@ async function submitComplaint() {
         formData.append("longitude", gps.lng);
     }
     if (selectedPhoto) {
-        const forbiddenCheck = checkForbiddenPhotoName(selectedPhoto.name);
-        if (forbiddenCheck) {
-            showToast(`⚠️ Rejected: "${forbiddenCheck}" photo cannot be submitted. Please upload a genuine civic issue photo (Garbage, Potholes/Roads, Streetlights, Water Leakage, Drainage/Flooding).`, "error");
-            removePhoto();
-            button.disabled = false;
-            button.innerHTML = originalText;
-            return;
-        }
         formData.append("photo", selectedPhoto);
     }
 
@@ -2828,28 +2820,41 @@ async function chiefEscalateComplaint(compNum) {
 ========================================================= */
 
 let chiefBulkQueue = [];
+let civicMobileNetModel = null;
 
-function analyzeBulkImageByFile(file) {
-    const raw = `${file.webkitRelativePath || ""} ${file.name || ""}`.toLowerCase();
-    const cleaned = raw.replace(/[_\-./\\]+/g, " ");
+async function getCivicVisionModel() {
+    if (civicMobileNetModel) return civicMobileNetModel;
+    if (typeof mobilenet === "undefined" || typeof tf === "undefined") return null;
+    try {
+        civicMobileNetModel = await mobilenet.load({ version: 2, alpha: 0.5 });
+        return civicMobileNetModel;
+    } catch (err) {
+        console.warn("MobileNet load failed:", err);
+        return null;
+    }
+}
+
+function classifyCivicFromText(text) {
+    const cleaned = (text || "").toLowerCase().replace(/[_\-./\\,]+/g, " ");
     const tokens = cleaned.split(/\s+/).filter(Boolean);
 
-    // Mask safe civic substrings before checking forbidden non-civic words
     const safeMasked = cleaned
         .replace(/\bstreet\s*lights?\b|\bstreetlight\b|\bstreet\b/g, " ")
         .replace(/\bcracks?\b|\btrack\b/g, " ");
 
-    const nonCivicWords = ["bed", "bedroom", "chair", "sofa", "couch", "table", "desk", "tree", "plant", "flower", "selfie", "portrait", "dog", "cat", "car", "bike", "laptop", "phone", "food", "pizza", "cake", "shoes", "shirt"];
-    const nonCivicHit = nonCivicWords.find(w => new RegExp(`\\b${w}\\b`, "i").test(safeMasked));
+    const nonCivicWords = [
+        "bed", "bedroom", "quilt", "pillow", "mattress", "chair", "sofa", "couch", "table", "desk",
+        "laptop", "keyboard", "notebook", "computer", "monitor", "screen", "mouse", "keypad", "space bar",
+        "tree", "plant", "flower", "selfie", "portrait", "dog", "cat", "bird", "food", "pizza", "cake",
+        "cup", "mug", "plate", "bowl", "phone", "cellular", "iphone", "television", "remote", "book",
+        "shoe", "sandal", "shirt", "jersey", "suit", "watch", "clock", "pen", "refrigerator", "microwave",
+        "car", "bicycle", "watch", "sunglasses", "backpack", "bag", "wallet", "curtain", "carpet", "rug",
+        "fan", "iron", "toaster", "dishwasher", "toilet", "toothbrush", "soap", "perfume", "lipstick"
+    ];
+
+    const nonCivicHit = nonCivicWords.find(w => new RegExp(`\\b${w.replace(/\s+/g, "\\s+")}\\b`, "i").test(safeMasked));
     if (nonCivicHit) {
-        return {
-            rejected: true,
-            reason: `Non-civic image detected ("${nonCivicHit}")`,
-            category: "Rejected",
-            ai_domain: "Ignored (Not a Civic Issue)",
-            priority: "normal",
-            ai_confidence: 94
-        };
+        return { matched: false, rejected: true, reason: `Non-civic object detected ("${nonCivicHit}")` };
     }
 
     const rules = [
@@ -2857,75 +2862,185 @@ function analyzeBulkImageByFile(file) {
             category: "Garbage / Waste",
             domain: "Sanitation & Solid Waste Department",
             priority: "high",
-            keywords: ["garbage", "waste", "trash", "dump", "litter", "kachra", "bin", "rubbish", "sanitation", "clean"]
+            keywords: ["garbage", "waste", "trash", "dump", "litter", "kachra", "bin", "rubbish", "sanitation", "ashcan", "dustbin", "dumpster", "compost", "plastic bag"]
         },
         {
             category: "Pothole / Road",
             domain: "Road Infrastructure & Maintenance",
             priority: "high",
-            keywords: ["pothole", "road", "asphalt", "crack", "gaddha", "rasta", "highway", "pavement", "tar", "damage"]
+            keywords: ["pothole", "road", "asphalt", "crack", "gaddha", "rasta", "highway", "pavement", "tar", "damage", "sidewalk", "crosswalk", "cobblestone", "gravel", "street"]
         },
         {
             category: "Streetlight",
             domain: "Streetlight & Electrical Department",
             priority: "normal",
-            keywords: ["streetlight", "street", "light", "lamp", "pole", "wire", "dark", "bulb", "electric", "power"]
+            keywords: ["streetlight", "light", "lamp", "pole", "wire", "dark", "bulb", "electric", "power", "spotlight", "lantern", "beacon", "traffic light"]
         },
         {
             category: "Water",
             domain: "Water Works & Supply Department",
             priority: "high",
-            keywords: ["water", "leak", "leakage", "pipe", "burst", "pani", "supply", "tap", "tank", "pipeline"]
+            keywords: ["water", "leak", "leakage", "pipe", "burst", "pani", "supply", "tap", "tank", "pipeline", "fountain", "hose", "plumbing", "sprinkler", "valve"]
         },
         {
             category: "Drainage",
             domain: "Drainage & Sewage Management",
             priority: "urgent",
-            keywords: ["drain", "drainage", "sewer", "gutter", "nala", "flood", "flooding", "overflow", "manhole", "waterlog", "choked"]
+            keywords: ["drain", "drainage", "sewer", "gutter", "nala", "flood", "flooding", "overflow", "manhole", "waterlog", "choked", "grate", "culvert", "ditch", "mud"]
         }
     ];
 
     for (const r of rules) {
-        const hit = r.keywords.find(k => tokens.some(t => t.includes(k)) || cleaned.includes(k));
+        const hit = r.keywords.find(k => tokens.some(t => t === k || (k.length >= 4 && t.includes(k))) || (k.includes(" ") && cleaned.includes(k)));
         if (hit) {
             return {
+                matched: true,
                 rejected: false,
                 category: r.category,
                 ai_domain: r.domain,
-                priority: r.priority,
-                ai_confidence: 88 + Math.floor(Math.random() * 10)
+                priority: r.priority
             };
         }
     }
 
+    return { matched: false, rejected: true, reason: "No garbage, pothole, streetlight, water, or drainage issue detected" };
+}
+
+function analyzeBulkImageByFile(file) {
+    const textCheck = classifyCivicFromText(`${file.webkitRelativePath || ""} ${file.name || ""}`);
+    if (textCheck.matched) {
+        return {
+            rejected: false,
+            category: textCheck.category,
+            ai_domain: textCheck.ai_domain,
+            priority: textCheck.priority,
+            ai_confidence: 90,
+            detectedLabel: `Filename match: ${textCheck.category}`
+        };
+    }
     return {
-        rejected: false,
-        category: "Garbage / Waste",
-        ai_domain: "Sanitation & Solid Waste Department",
+        rejected: true,
+        reason: textCheck.reason,
+        category: "Rejected",
+        ai_domain: "Not a Civic Issue",
         priority: "normal",
-        ai_confidence: 72
+        ai_confidence: 0,
+        detectedLabel: ""
     };
 }
 
-function handleChiefBulkFolderSelected(fileList) {
+async function analyzeBulkImageVisually(file, previewUrl, model) {
+    // STRICT PIXEL-ONLY VISUAL AI: NEVER inspect filename or folder name!
+    if (!model) {
+        return {
+            rejected: true,
+            reason: "Visual AI model could not load. Please check internet and try again.",
+            category: "Rejected",
+            ai_domain: "Not Verified",
+            priority: "normal",
+            ai_confidence: 0,
+            detectedLabel: ""
+        };
+    }
+
+    try {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = previewUrl;
+        });
+
+        const preds = await model.classify(img, 5);
+        const topLabels = (preds || []).map(p => p.className).join(", ");
+        const topProb = preds?.[0] ? Math.round(preds[0].probability * 100) : 0;
+        const shortLabel = (preds?.[0]?.className || "unknown").split(",")[0];
+        const visualCheck = classifyCivicFromText(topLabels);
+
+        // Reject if MobileNet visually detects a non-civic object (laptop, keyboard, bed, chair, selfie, etc.)
+        if (visualCheck.rejected && topProb >= 12) {
+            return {
+                rejected: true,
+                reason: `Visual AI detected "${shortLabel}" (${topProb}%) — not a civic issue`,
+                category: "Rejected",
+                ai_domain: "Not a Civic Issue",
+                priority: "normal",
+                ai_confidence: topProb,
+                detectedLabel: topLabels
+            };
+        }
+
+        // Accept ONLY when visual AI matches a real civic category
+        if (visualCheck.matched) {
+            return {
+                rejected: false,
+                category: visualCheck.category,
+                ai_domain: visualCheck.ai_domain,
+                priority: visualCheck.priority,
+                ai_confidence: Math.max(70, topProb),
+                detectedLabel: shortLabel
+            };
+        }
+
+        return {
+            rejected: true,
+            reason: `Visual AI detected "${shortLabel}" — not recognized as Garbage, Pothole, Streetlight, Water, or Drainage`,
+            category: "Rejected",
+            ai_domain: "Not a Civic Issue",
+            priority: "normal",
+            ai_confidence: topProb,
+            detectedLabel: topLabels
+        };
+    } catch (err) {
+        console.warn("Visual AI classification error:", err);
+        return {
+            rejected: true,
+            reason: "Could not visually analyze image pixels.",
+            category: "Rejected",
+            ai_domain: "Not Verified",
+            priority: "normal",
+            ai_confidence: 0,
+            detectedLabel: ""
+        };
+    }
+}
+
+async function handleChiefBulkFolderSelected(fileList) {
     const files = Array.from(fileList || []).filter(f => f.type && f.type.startsWith("image/")).slice(0, 50);
     if (files.length === 0) {
         showToast("No image files found in the selected folder.", "error");
         return;
     }
 
-    chiefBulkQueue = files.map((file, idx) => {
-        const ai = analyzeBulkImageByFile(file);
-        return {
-            id: idx,
+    const statusBar = document.getElementById("chiefBulkStatusBar");
+    const grid = document.getElementById("chiefBulkPreviewGrid");
+    if (statusBar) {
+        statusBar.classList.remove("hidden");
+        statusBar.innerHTML = `🤖 Loading Visual AI Model (MobileNet) & scanning <strong>${files.length}</strong> image(s)... Please wait a few seconds.`;
+    }
+    if (grid) grid.classList.add("hidden");
+
+    const model = await getCivicVisionModel();
+    const results = [];
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const previewUrl = URL.createObjectURL(file);
+        const ai = await analyzeBulkImageVisually(file, previewUrl, model);
+        results.push({
+            id: i,
             file,
             filename: file.name,
             relPath: file.webkitRelativePath || file.name,
-            previewUrl: URL.createObjectURL(file),
+            previewUrl,
             ...ai
-        };
-    });
+        });
+        if (statusBar) {
+            statusBar.innerHTML = `🤖 Visual AI scanning image <strong>${i + 1}/${files.length}</strong>: ${escapeHTML(file.name)}...`;
+        }
+    }
 
+    chiefBulkQueue = results;
     renderChiefBulkPreview();
 }
 
@@ -4855,26 +4970,42 @@ function initializePhotoUpload() {
             return;
         }
 
-        // 1. Filename verification (rejects bed, chair, tree, furniture, selfies, etc.)
-        const forbiddenWord = checkForbiddenPhotoName(file.name);
-        if (forbiddenWord) {
-            input.value = "";
-            removePhoto();
-            showToast(`⚠️ Rejected: "${forbiddenWord}" photo detected! CivicCare only accepts photos of civic issues (Garbage, Potholes/Roads, Streetlights, Water Leakage, Drainage/Flooding).`, "error");
-            return;
-        }
-
-        // 2. Pixel analysis verification (rejects tree/foliage, selfies, or pitch dark photos)
+        // STRICT PIXEL-ONLY VISUAL AI (ignores filename completely!)
         const reader = new FileReader();
         reader.onload = function (e) {
             const img = new Image();
-            img.onload = function () {
+            img.onload = async function () {
                 const analysis = analyzeImagePixels(img);
                 if (!analysis.valid) {
                     input.value = "";
                     removePhoto();
                     showToast(analysis.message, "error");
                     return;
+                }
+
+                // Real MobileNet Visual AI classification on actual pixels
+                showToast("🤖 Analyzing actual photo pixels with AI...", "info");
+                const model = await getCivicVisionModel();
+                if (model) {
+                    try {
+                        const preds = await model.classify(img, 5);
+                        const topLabels = (preds || []).map(p => p.className).join(", ");
+                        const topProb = preds?.[0] ? Math.round(preds[0].probability * 100) : 0;
+                        const shortLabel = (preds?.[0]?.className || "object").split(",")[0];
+                        const visualCheck = classifyCivicFromText(topLabels);
+
+                        if (visualCheck.rejected && topProb >= 12) {
+                            input.value = "";
+                            removePhoto();
+                            showToast(`⚠️ Rejected: Visual AI detected "${shortLabel}" (${topProb}%) — please upload a real civic issue photo (Garbage, Pothole/Road, Streetlight, Water Leakage, Drainage).`, "error");
+                            return;
+                        }
+                        if (visualCheck.matched) {
+                            showToast(`✅ Visual AI verified: ${visualCheck.category} (${Math.max(70, topProb)}%)`, "success");
+                        }
+                    } catch (err) {
+                        console.warn("Single photo visual AI error:", err);
+                    }
                 }
 
                 // Accepted: valid civic issue photo
