@@ -583,7 +583,7 @@ const loginAttemptTracker = new Map(); // key -> { count, lockedUntil }
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 60 * 1000; // 60 seconds cooldown after 5 consecutive failures
 
-function validateStrongPassword(password, username = "") {
+function validateStrongPassword(password) {
     if (!password || password.length < 8 || password.length > 64) {
         return "Password must be between 8 and 64 characters.";
     }
@@ -591,9 +591,6 @@ function validateStrongPassword(password, username = "") {
     if (!/[a-z]/.test(password)) return "Password must contain at least 1 lowercase letter.";
     if (!/[0-9]/.test(password)) return "Password must contain at least 1 number.";
     if (!/[^A-Za-z0-9]/.test(password)) return "Password must contain at least 1 special character.";
-    if (username && username.trim().length >= 3 && password.toLowerCase().includes(username.trim().toLowerCase())) {
-        return "Password must not contain your username.";
-    }
     return null;
 }
 

@@ -3582,14 +3582,13 @@ function togglePasswordVisibility(inputId, btn) {
     if (btn) btn.textContent = isPass ? "🙈" : "👁️";
 }
 
-function validateStrongPasswordClient(password, username = "") {
+function validateStrongPasswordClient(password) {
     const checks = {
         len: password.length >= 8 && password.length <= 64,
         upper: /[A-Z]/.test(password),
         lower: /[a-z]/.test(password),
         num: /[0-9]/.test(password),
-        spec: /[^A-Za-z0-9]/.test(password),
-        noUser: !username || username.trim().length < 3 || !password.toLowerCase().includes(username.trim().toLowerCase())
+        spec: /[^A-Za-z0-9]/.test(password)
     };
     let error = null;
     if (!checks.len) error = "Password must be 8–64 characters.";
@@ -3597,14 +3596,12 @@ function validateStrongPasswordClient(password, username = "") {
     else if (!checks.lower) error = "Password needs at least 1 lowercase letter (a–z).";
     else if (!checks.num) error = "Password needs at least 1 number (0–9).";
     else if (!checks.spec) error = "Password needs at least 1 special character (@#$%!).";
-    else if (!checks.noUser) error = "Password must not contain your username.";
     return { checks, error, valid: !error };
 }
 
 function updatePasswordStrengthUI() {
     const pw = document.getElementById("registerPassword")?.value || "";
-    const uname = document.getElementById("registerUsername")?.value || "";
-    const { checks } = validateStrongPasswordClient(pw, uname);
+    const { checks } = validateStrongPasswordClient(pw);
 
     const setRule = (id, ok) => {
         const el = document.getElementById(id);
@@ -3615,7 +3612,6 @@ function updatePasswordStrengthUI() {
     setRule("pwRuleLower", checks.lower);
     setRule("pwRuleNum", checks.num);
     setRule("pwRuleSpec", checks.spec);
-    setRule("pwRuleNoUser", checks.noUser);
 
     const score = Object.values(checks).filter(Boolean).length;
     const bar = document.getElementById("pwStrengthBar");
@@ -3629,12 +3625,12 @@ function updatePasswordStrengthUI() {
     }
     const levels = [
         { pct: "20%", color: "#ef4444", label: "Very Weak" },
-        { pct: "35%", color: "#f97316", label: "Weak" },
-        { pct: "55%", color: "#eab308", label: "Fair" },
-        { pct: "78%", color: "#3b82f6", label: "Good" },
+        { pct: "40%", color: "#f97316", label: "Weak" },
+        { pct: "60%", color: "#eab308", label: "Fair" },
+        { pct: "80%", color: "#3b82f6", label: "Good" },
         { pct: "100%", color: "#16a34a", label: "Strong ✓" }
     ];
-    const idx = Math.min(4, Math.max(0, score - 2));
+    const idx = Math.min(4, Math.max(0, score - 1));
     bar.style.width = levels[idx].pct;
     bar.style.background = levels[idx].color;
     txt.textContent = `Strength: ${levels[idx].label}`;
