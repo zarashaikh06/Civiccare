@@ -3185,9 +3185,11 @@ function renderChiefBulkPreview() {
                     <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px;" title="${escapeHTML(item.relPath)}">${escapeHTML(item.filename)}</strong>
                     <button type="button" onclick="removeBulkItem(${item.id})" style="background:none; border:none; color:#dc2626; cursor:pointer; font-weight:900;">×</button>
                 </div>
-                ${item.rejected
-                    ? `<div style="color:#b91c1c; font-weight:700; font-size:11px;">⛔ Skipped: ${escapeHTML(item.reason)}</div>`
-                    : `
+                ${item.isDuplicate
+                    ? `<div style="color:#b45309; font-weight:800; font-size:11px;">♻️ Duplicate: ${escapeHTML(item.reason)}</div>`
+                    : item.rejected
+                        ? `<div style="color:#b91c1c; font-weight:700; font-size:11px;">⛔ Skipped: ${escapeHTML(item.reason)}</div>`
+                        : `
                         <select onchange="updateBulkItemCategory(${item.id}, this.value)" style="font-size:11.5px; padding:4px; border-radius:6px; border:1px solid #cbd5e1; font-weight:700;">
                             ${cats.map(cat => `<option value="${cat}" ${item.category === cat ? "selected" : ""}>${emojiMap[cat] || ""} ${cat}</option>`).join("")}
                         </select>
