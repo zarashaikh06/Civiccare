@@ -688,7 +688,24 @@ app.post("/api/auth/verify-email", (req, res) => {
 
     user.emailVerified = true;
     user.verificationCode = null;
-    res.json({ success: true, message: "Email verified successfully! You can now log in." });
+    const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+    const expiresAt = Date.now() + 7 * 24 * 3600000;
+
+    res.json({
+        success: true,
+        message: `Email verified! Welcome to CivicCare, ${user.name}.`,
+        token,
+        expiresAt,
+        user: {
+            id: user.id,
+            name: user.name,
+            username: user.username || null,
+            phone: user.phone,
+            email: user.email,
+            role: user.role || "citizen",
+            domain: user.domain || null
+        }
+    });
 });
 
 // Forgot Password (generate reset code)

@@ -3909,8 +3909,19 @@ function initializeVerifyAndForgot() {
                 const data = await res.json().catch(() => null);
                 if (res.ok && data?.success) {
                     closeVerifyEmailModal();
-                    openLogin();
-                    showToast("Email verified! You can now log in 🎉", "success");
+                    if (data.user) {
+                        currentUser = data.user;
+                        localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
+                        if (data.token) localStorage.setItem("civiccare_token", data.token);
+                        localStorage.setItem("civiccare_session_expires_at", String(data.expiresAt || (Date.now() + 7 * 24 * 3600000)));
+                        restoreLogin();
+                        document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+                        showToast(`Email verified! Welcome, ${currentUser.name} 🎉`, "success");
+                        fetchNotifications();
+                    } else {
+                        openLogin();
+                        showToast("Email verified! You can now log in 🎉", "success");
+                    }
                     return;
                 }
                 showAuthError("verifyErrorMsg", data?.message || "Invalid verification code.");
@@ -3928,9 +3939,14 @@ function initializeVerifyAndForgot() {
             u.emailVerified = true;
             u.verificationCode = null;
             localStorage.setItem("civiccare_local_users", JSON.stringify(localUsers));
+            currentUser = { name: u.name, username: u.username, phone: u.phone, email: u.email, role: "citizen", domain: null };
+            localStorage.setItem("civiccare_user", JSON.stringify(currentUser));
+            localStorage.setItem("civiccare_session_expires_at", String(Date.now() + 7 * 24 * 3600000));
             closeVerifyEmailModal();
-            openLogin();
-            showToast("Email verified! You can now log in 🎉", "success");
+            restoreLogin();
+            document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" });
+            showToast(`Email verified! Welcome, ${u.name} 🎉`, "success");
+            fetchNotifications();
         });
     }
 
