@@ -789,18 +789,46 @@ function getSelectedMunicipalityCoords() {
 }
 
 function autoDetectCityFromGPS() {
-    const info = getSelectedMunicipalityCoords();
-    gps = { lat: info.lat, lng: info.lng };
-    updateGPSUI(info.lat, info.lng);
-    startGPSAutoOffTimer();
-
-    const sel = document.getElementById("selectedCity");
-    if (sel) {
-        sel.value = info.municipality.name;
-        onCityChanged();
+    if (!navigator.geolocation) {
+        showToast("GPS is not supported on this browser.", "error");
+        return;
     }
 
-    showToast(`📍 Nearest Nagar Palika detected: ${info.municipality.city}!`, "success");
+    showToast("Detecting your nearest Nagar Palika from live GPS...", "info");
+
+    navigator.geolocation.getCurrentPosition(
+        function (pos) {
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            gps = { lat, lng };
+            updateGPSUI(lat, lng);
+            startGPSAutoOffTimer();
+
+            let closest = defaultMunicipalities[0];
+            let minDist = Number.MAX_VALUE;
+
+            defaultMunicipalities.forEach(m => {
+                const dist = Math.hypot(m.lat - lat, m.lng - lng);
+                if (dist < minDist) {
+                    minDist = dist;
+                    closest = m;
+                }
+            });
+
+            const sel = document.getElementById("selectedCity");
+            if (sel) {
+                sel.value = closest.name;
+                onCityChanged();
+            }
+
+            showToast(`📍 Nearest Nagar Palika detected: ${closest.city}!`, "success");
+        },
+        function (err) {
+            console.warn(err);
+            showToast("Could not access GPS. Please allow location permission or select your city.", "error");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
 }
 
 /* =========================================================
@@ -1945,7 +1973,7 @@ function renderAdminTable(list) {
                     <div style="font-size:11px; color:#475569; margin-top:2px;">📅 <strong>Filed:</strong> ${filedDate} (${relTime || 'Recently'})</div>
                     ${resolvedDate ? `<div style="font-size:11px; color:#15803d; margin-top:2px;">✅ <strong>Resolved:</strong> ${resolvedDate}</div>` : ''}
                     <div style="margin-top:3px;"><span class="${sla.badgeClass}">${sla.text}</span></div>
-                    <div style="margin-top:4px;"><button type="button" class="btn-maps-link" style="cursor:pointer;" onclick="navigateToSite('${escapeHTML(c.address || 'Site Location')}', '${escapeHTML(c.city || c.municipality_name || 'Barshi')}', '${escapeHTML(c.complaint_number)}')">📍 Navigate</button></div>
+                    <div style="margin-top:4px;"><a href="${getGoogleMapsUrl(c)}" target="_blank" rel="noopener noreferrer" class="btn-maps-link">📍 Google Maps Route</a></div>
                     ${c.rating ? `<div style="font-size:11.5px; color:#f59e0b; margin-top:3px; font-weight:bold;">⭐ ${c.rating}/5 Rating</div>` : ''}
                 </td>
                 <td>
@@ -2318,9 +2346,9 @@ async function loadWorkerDashboard() {
                         <div style="margin-top:4px; color:#15803d; font-size:11.5px; font-weight:700;">✅ Acknowledged on ${formatDateTime(t.worker_acknowledged_at)}</div>
                     ` : '')}
                     <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-                        <button type="button" class="btn-maps-link" style="cursor:pointer;" onclick="navigateToSite('${escapeHTML(t.address || 'Site Location')}', '${escapeHTML(t.city || t.municipality_name || 'Barshi')}', '${escapeHTML(t.complaint_number)}')">
-                            📍 Navigate
-                        </button>
+                        <a href="${getGoogleMapsUrl(t)}" target="_blank" rel="noopener noreferrer" class="btn-maps-link">
+                            📍 Navigate (Turn-by-Turn)
+                        </a>
                         <button type="button" class="btn-maps-link" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe; cursor:pointer;" onclick="speakSingleTaskVoice('${escapeHTML(t.complaint_number)}')">
                             🔊 Voice Alert
                         </button>
@@ -2417,6 +2445,21 @@ function playWorkerVoiceAlerts(forcePlay = false) {
     if (forcePlay && !spoken) {
         showToast(workerVoiceMuted ? "Voice sound is muted. Click Sound: OFF to enable." : "Voice speech not supported in this browser.", "info");
     }
+}
+
+function getGoogleMapsUrl(c) {
+    if (c && c.latitude && c.longitude) {
+        return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.latitude},${c.longitude}`)}&travelmode=driving`;
+    }
+    const place = [c?.address, c?.city || c?.municipality_name || "Barshi"].filter(Boolean).join(", ");
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place || "Barshi, Maharashtra")}&travelmode=driving`;
+}
+
+function getGoogleMapsEmbedUrl(c) {
+    const query = (c && c.latitude && c.longitude)
+        ? `${c.latitude},${c.longitude}`
+        : ([c?.address, c?.city || c?.municipality_name || "Barshi"].filter(Boolean).join(", ") || "Barshi, Maharashtra");
+    return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
 }
 
 function navigateToSite(address, city, compNum) {
@@ -3328,10 +3371,27 @@ function renderTrackResult(c, container) {
             <div>
                 <small style="color:#64748b; font-weight:800; text-transform:uppercase;">📍 Location</small>
                 <div style="font-weight:700; color:var(--navy);">${escapeHTML(c.address || "-")}</div>
-                <button type="button" class="btn-maps-link" style="margin-top:6px; cursor:pointer;" onclick="navigateToSite('${escapeHTML(c.address || 'Site Location')}', '${escapeHTML(c.city || c.municipality_name || 'Barshi')}', '${escapeHTML(c.complaint_number)}')">
-                    📍 Navigate
-                </button>
+                <a href="${getGoogleMapsUrl(c)}" target="_blank" rel="noopener noreferrer" class="btn-maps-link" style="margin-top:6px;">
+                    📍 Open Route in Google Maps
+                </a>
             </div>
+        </div>
+
+        <!-- EMBEDDED GOOGLE MAP PREVIEW -->
+        <div style="margin-top:16px; border-radius:14px; overflow:hidden; border:1px solid #cbd5e1; background:#f8fafc;">
+            <div style="padding:8px 14px; background:#eff6ff; border-bottom:1px solid #bfdbfe; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <strong style="font-size:12.5px; color:#1e40af;">🗺️ Live Complaint Location Map</strong>
+                <a href="${getGoogleMapsUrl(c)}" target="_blank" rel="noopener noreferrer" style="font-size:11.5px; font-weight:700; color:#1d4ed8; text-decoration:none;">
+                    Open Full Map ↗
+                </a>
+            </div>
+            <iframe
+                src="${getGoogleMapsEmbedUrl(c)}"
+                style="width:100%; height:240px; border:0; display:block;"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                title="Complaint Location Map">
+            </iframe>
         </div>
 
         ${c.admin_notes ? `
@@ -4117,17 +4177,35 @@ function turnOffGPS(isManual = false) {
 }
 
 function getGPS() {
-    const info = getSelectedMunicipalityCoords();
-    gps = { lat: info.lat, lng: info.lng };
-    updateGPSUI(gps.lat, gps.lng);
-    startGPSAutoOffTimer();
-    showToast(`📍 Location verified for ${info.municipality.city} ✓ (Auto-turns OFF in 5 minutes)`, "success");
+    const status = document.getElementById("gpsStatus");
+    if (!navigator.geolocation) {
+        showToast("GPS is not supported by your browser.", "error");
+        return;
+    }
+
+    if (status) status.textContent = "Acquiring live GPS location...";
+    showToast("Acquiring live GPS coordinates...", "info");
+
+    navigator.geolocation.getCurrentPosition(
+        function (pos) {
+            gps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            updateGPSUI(gps.lat, gps.lng);
+            startGPSAutoOffTimer();
+            showToast("Live GPS verified 📍 (Auto-turns OFF in 5 minutes)", "success");
+        },
+        function (err) {
+            console.error(err);
+            if (status) status.textContent = "Location permission unavailable.";
+            showToast("Please allow GPS location permission in browser settings.", "error");
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
 }
 
 function updateGPSUI(lat, lng) {
     const status = document.getElementById("gpsStatus");
     const coordinates = document.getElementById("coordinates");
-    if (status) status.textContent = "Location verified ✓ (Active)";
+    if (status) status.textContent = "Location verified via Live GPS ✓ (Active)";
     if (coordinates) coordinates.textContent = `Latitude: ${lat.toFixed(6)} • Longitude: ${lng.toFixed(6)}`;
 }
 
