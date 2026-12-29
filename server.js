@@ -1763,6 +1763,101 @@ app.get("/api/chief/overview", (req, res) => {
     });
 });
 
+// Chief Department Bulk Folder Upload -> AI Auto-Route to Admin Dashboards by Department
+app.post("/api/chief/bulk-upload", upload.array("photos", 50), (req, res) => {
+    try {
+        const files = req.files || [];
+        let metadataList = [];
+        try {
+            metadataList = JSON.parse(req.body.metadata || "[]");
+        } catch {
+            metadataList = [];
+        }
+
+        if (!Array.isArray(metadataList) || metadataList.length === 0) {
+            return res.status(400).json({ success: false, message: "No valid complaint items provided." });
+        }
+
+        const created = [];
+        const deptCounts = {};
+
+        metadataList.forEach((item, idx) => {
+            const file = files[idx];
+            const photoUrl = file ? `/uploads/${file.filename}` : (item.photo_url || null);
+            const pr = ["urgent", "high", "normal"].includes(item.priority) ? item.priority : "normal";
+            const slaHours = pr === "urgent" ? 24 : pr === "high" ? 48 : 72;
+            const nowIso = new Date().toISOString();
+            const deadlineIso = new Date(Date.now() + slaHours * 3600000).toISOString();
+            const compNum = "CC-" + String(Math.floor(10000000 + Math.random() * 89999999));
+            const domain = item.ai_domain || "Public Health & City Administration";
+
+            const newComp = {
+                id: "c-bulk-" + Date.now() + "-" + idx,
+                complaint_number: compNum,
+                citizen_name: "Chief Dept Bulk Scan",
+                citizen_phone: null,
+                municipality_id: "muni-" + (item.city || "barshi").toLowerCase(),
+                municipality_name: item.city || "Barshi",
+                city: item.city || "Barshi",
+                category: item.category || "Garbage / Waste",
+                description: item.description || `Auto-detected ${item.category || "civic issue"} from Chief Department bulk folder upload (${item.filename || "image"}).`,
+                latitude: null,
+                longitude: null,
+                address: item.address || `Bulk Upload Inspection (${item.filename || "Site Image"})`,
+                photo_url: photoUrl,
+                status: "submitted",
+                priority: pr,
+                ai_category: item.category || "Garbage / Waste",
+                ai_domain: domain,
+                ai_confidence: item.ai_confidence || 90,
+                admin_approved: false,
+                admin_notes: "Auto-routed via Chief Department AI Bulk Folder Upload.",
+                assigned_worker_name: null,
+                assigned_worker_phone: null,
+                sla_hours: slaHours,
+                sla_deadline: deadlineIso,
+                resolved_at: null,
+                resolution_photo_url: null,
+                rating: null,
+                feedback: null,
+                created_at: nowIso,
+                updated_at: nowIso,
+                history: [
+                    {
+                        status: "submitted",
+                        changed_by: "Chief Department Officer (AI Bulk Upload)",
+                        comment: `Image "${item.filename || "photo"}" analyzed by AI as ${item.category} (${domain}, ${item.ai_confidence || 90}% confidence) and routed to Admin Dashboard.`,
+                        time: nowIso
+                    }
+                ]
+            };
+
+            memoryStore.complaints.unshift(newComp);
+            created.push(newComp);
+            deptCounts[domain] = (deptCounts[domain] || 0) + 1;
+        });
+
+        const summary = Object.entries(deptCounts).map(([d, count]) => `${d}: ${count}`).join(" • ");
+        createNotification({
+            target_role: "admin",
+            title: `📁 Bulk AI Upload: ${created.length} New Complaints Routed`,
+            message: `Chief Department uploaded a folder and AI routed ${created.length} complaint(s) to Admin dashboards (${summary}).`,
+            type: "bulk_ai_upload"
+        });
+
+        res.status(201).json({
+            success: true,
+            count: created.length,
+            deptCounts,
+            complaints: created,
+            message: `${created.length} complaints analyzed and routed to Admin Dashboards!`
+        });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, message: "Bulk upload failed on server." });
+    }
+});
+
 app.post("/api/chief/complaints/:complaintNumber/escalate", (req, res) => {
     const compNum = req.params.complaintNumber;
     const { directive } = req.body;

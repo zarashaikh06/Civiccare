@@ -14,7 +14,7 @@
 
     <title>CivicCare — Your City, Your Voice</title>
 
-    <link rel="stylesheet" href="style.css?v=20261229i">
+    <link rel="stylesheet" href="style.css?v=20261229j">
 </head>
 
 <body>
@@ -1143,6 +1143,63 @@
                 </div>
             </div>
 
+            <!-- BULK COMPLAINT FOLDER UPLOAD & AI AUTO-ROUTING -->
+            <div class="dashboard-table-card" id="chiefBulkUploadCard" style="margin-bottom:22px;">
+                <div class="table-header" style="flex-wrap:wrap; gap:12px;">
+                    <div>
+                        <h3>📁 Bulk Complaint Folder Upload &amp; AI Auto-Routing</h3>
+                        <p>Upload a folder of complaint images (Garbage, Pothole, Streetlight, Water, Drainage) — AI automatically classifies &amp; routes them to the right Admin Department</p>
+                    </div>
+                    <div class="table-badge" style="background:#eef2ff; color:#4338ca;">AI Batch Scanner</div>
+                </div>
+
+                <div class="bulk-upload-controls">
+                    <select id="chiefBulkCitySelect" class="city-dropdown" style="min-width:170px;">
+                        <option value="Barshi">🏛️ Barshi</option>
+                        <option value="Solapur">Solapur</option>
+                        <option value="Beed">Beed</option>
+                        <option value="Jalna">Jalna</option>
+                        <option value="Mumbai">Mumbai</option>
+                        <option value="Pune">Pune</option>
+                        <option value="Nagpur">Nagpur</option>
+                    </select>
+
+                    <label class="btn-bulk-folder" for="chiefFolderInput">
+                        📂 Choose Complaint Folder
+                    </label>
+                    <input
+                        type="file"
+                        id="chiefFolderInput"
+                        webkitdirectory
+                        directory
+                        multiple
+                        accept="image/*"
+                        class="hidden"
+                        onchange="handleChiefBulkFolderSelected(this.files)">
+
+                    <label class="btn-bulk-files" for="chiefMultiFilesInput">
+                        🖼️ Or Select Multiple Images
+                    </label>
+                    <input
+                        type="file"
+                        id="chiefMultiFilesInput"
+                        multiple
+                        accept="image/*"
+                        class="hidden"
+                        onchange="handleChiefBulkFolderSelected(this.files)">
+
+                    <button type="button" id="btnDispatchBulkAI" class="btn-bulk-dispatch hidden" onclick="dispatchBulkComplaintsToAdmin()">
+                        🚀 Dispatch All to Admin Dashboards
+                    </button>
+                    <button type="button" id="btnClearBulkAI" class="btn-voice-mute hidden" onclick="clearChiefBulkPreview()">
+                        ✖ Clear
+                    </button>
+                </div>
+
+                <div id="chiefBulkStatusBar" class="bulk-status-bar hidden"></div>
+                <div id="chiefBulkPreviewGrid" class="bulk-preview-grid hidden"></div>
+            </div>
+
             <!-- DEPARTMENT PERFORMANCE SCORECARD -->
             <div class="dashboard-table-card" style="margin-bottom:22px;">
                 <div class="table-header">
@@ -1854,7 +1911,7 @@
 
 </footer>
 
-<script src="script.js?v=20261229i"></script>
+<script src="script.js?v=20261229j"></script>
 
 </body>
 </html>

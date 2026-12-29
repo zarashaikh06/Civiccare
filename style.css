@@ -6239,6 +6239,116 @@ body.dark .footer {
     margin-bottom: 12px;
 }
 
+/* =========================================================
+   CHIEF DEPT BULK FOLDER UPLOAD & AI AUTO-ROUTING
+========================================================= */
+
+.bulk-upload-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    padding: 16px 22px;
+}
+
+.btn-bulk-folder,
+.btn-bulk-files {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform 0.15s, background 0.15s;
+}
+
+.btn-bulk-folder {
+    background: #4f46e5;
+    color: #fff;
+}
+
+.btn-bulk-folder:hover {
+    background: #4338ca;
+    transform: translateY(-1px);
+}
+
+.btn-bulk-files {
+    background: #eef2ff;
+    color: #4338ca;
+    border: 1px solid #c7d2fe;
+}
+
+.btn-bulk-files:hover {
+    background: #e0e7ff;
+}
+
+.btn-bulk-dispatch {
+    background: #059669;
+    color: #fff;
+    border: none;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.btn-bulk-dispatch:hover {
+    background: #047857;
+}
+
+.bulk-status-bar {
+    margin: 0 22px 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    color: #166534;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.bulk-preview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+    padding: 0 22px 22px;
+}
+
+.bulk-preview-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.bulk-preview-card.rejected {
+    opacity: 0.65;
+    border-color: #fca5a5;
+    background: #fef2f2;
+}
+
+.bulk-preview-thumb {
+    width: 100%;
+    height: 120px;
+    object-fit: cover;
+    background: #f1f5f9;
+}
+
+.bulk-preview-body {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+}
+
+
 
 
 
