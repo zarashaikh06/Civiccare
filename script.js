@@ -2490,7 +2490,7 @@ function getGoogleMapsUrl(c) {
             ? `${c.latitude},${c.longitude}`
             : buildMapsPlaceQuery(c));
 
-    const originParam = workerLiveCoords
+    const originParam = (workerLiveCoords && workerLiveCoords.accuracy <= 100)
         ? `&origin=${encodeURIComponent(`${workerLiveCoords.lat},${workerLiveCoords.lng}`)}`
         : "";
     return `https://www.google.com/maps/dir/?api=1${originParam}&destination=${encodeURIComponent(destination)}&travelmode=driving`;
