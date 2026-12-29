@@ -1670,6 +1670,7 @@ async function loadCitizenDashboard() {
 let currentAdminComplaints = [];
 
 async function loadAdminDashboard() {
+    refreshLiveOriginCoords();
     let complaints = [];
 
     try {
@@ -2276,6 +2277,7 @@ async function adminSetStatus(compNum, newStatus) {
 let currentWorkerTasks = [];
 
 async function loadWorkerDashboard() {
+    refreshLiveOriginCoords();
     let tasks = [];
 
     try {
@@ -2449,6 +2451,25 @@ function playWorkerVoiceAlerts(forcePlay = false) {
     }
 }
 
+let workerLiveCoords = null;
+
+function refreshLiveOriginCoords() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+        function (pos) {
+            workerLiveCoords = {
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: Math.round(pos.coords.accuracy || 0)
+            };
+        },
+        function () {
+            // Silently ignore if user denies permission; Google Maps will use its own "Your location"
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+    );
+}
+
 function buildMapsPlaceQuery(c) {
     let cleanAddr = (c?.address || "").trim();
     const city = (c?.city || c?.municipality_name || "Barshi").trim();
@@ -2463,14 +2484,16 @@ function buildMapsPlaceQuery(c) {
 
 function getGoogleMapsUrl(c) {
     const cleanAddr = (c?.address || "").trim();
-    if (cleanAddr.length >= 4) {
-        return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(buildMapsPlaceQuery(c))}&travelmode=driving`;
-    }
-    const hasAccurateGps = c && c.latitude && c.longitude && (!c.gps_accuracy || c.gps_accuracy <= 500);
-    if (hasAccurateGps) {
-        return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.latitude},${c.longitude}`)}&travelmode=driving`;
-    }
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(buildMapsPlaceQuery(c))}&travelmode=driving`;
+    const destination = cleanAddr.length >= 4
+        ? buildMapsPlaceQuery(c)
+        : ((c && c.latitude && c.longitude && (!c.gps_accuracy || c.gps_accuracy <= 500))
+            ? `${c.latitude},${c.longitude}`
+            : buildMapsPlaceQuery(c));
+
+    const originParam = workerLiveCoords
+        ? `&origin=${encodeURIComponent(`${workerLiveCoords.lat},${workerLiveCoords.lng}`)}`
+        : "";
+    return `https://www.google.com/maps/dir/?api=1${originParam}&destination=${encodeURIComponent(destination)}&travelmode=driving`;
 }
 
 function getGoogleMapsEmbedUrl(c) {
