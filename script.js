@@ -366,6 +366,30 @@ function getSLAInfo(complaint) {
     }
 }
 
+function getAdminActionEscalation(c) {
+    if (!c || c.status !== "submitted" || c.assigned_worker_name || !c.created_at) {
+        return { isUnassigned: false, elapsedHrs: 0, stage: 0, label: "" };
+    }
+    const elapsedHrs = Math.max(0, (Date.now() - Date.parse(c.created_at)) / 3600000);
+    const isUrgent = c.priority === "urgent";
+    const chiefHrs = isUrgent ? 2 : 24;
+    const adhyakshHrs = isUrgent ? 4 : 48;
+    const chiefLabel = isUrgent ? "2h" : "1 Day";
+    const adhyakshLabel = isUrgent ? "4h" : "2 Days";
+    const elapsedText = elapsedHrs >= 24
+        ? `${Math.floor(elapsedHrs / 24)}d ${Math.floor(elapsedHrs % 24)}h`
+        : `${Math.floor(elapsedHrs)}h`;
+
+    if (elapsedHrs >= adhyakshHrs) {
+        return { isUnassigned: true, elapsedHrs, stage: 2, label: `🎖️ ${adhyakshLabel}+ No Admin Action (${elapsedText}) — Nagar Adhyaksh Escalated` };
+    }
+    if (elapsedHrs >= chiefHrs) {
+        return { isUnassigned: true, elapsedHrs, stage: 1, label: `🏛️ ${chiefLabel}+ No Admin Action (${elapsedText}) — Chief Dept Warned` };
+    }
+    const leftHrs = Math.max(1, Math.ceil(chiefHrs - elapsedHrs));
+    return { isUnassigned: true, elapsedHrs, stage: 0, label: `⏳ Admin has ${leftHrs}h left to assign (${isUrgent ? "Urgent" : "Standard"})` };
+}
+
 function getWorkerResponseStatus(complaint) {
     if (!complaint || complaint.status !== "assigned" || !complaint.assigned_worker_name || complaint.worker_acknowledged_at) {
         return { isPendingResponse: false, isUnresponsive: false, elapsedHours: 0, thresholdHours: 0 };
@@ -1996,6 +2020,7 @@ function renderAdminTable(list) {
                         ? `<strong style="color:#059669; font-size:13px;">${escapeHTML(c.assigned_worker_name)}</strong>
                            <small style="display:block; color:#64748b;">${escapeHTML(c.assigned_worker_phone || '')}</small>
                            ${assignedDate ? `<div style="font-size:11px; color:#334155; margin-top:3px;">🗓️ <strong>Assigned:</strong> ${assignedDate}</div>` : ''}
+                           ${c.assigned_by ? `<div style="font-size:10.5px; color:#4f46e5; font-weight:700;">By: ${escapeHTML(c.assigned_by)}</div>` : ''}
                            ${c.worker_acknowledged_at
                                 ? `<div style="font-size:10.5px; color:#15803d; font-weight:700; margin-top:2px;">✅ Responded</div>`
                                 : workerResp.isUnresponsive
@@ -2003,7 +2028,11 @@ function renderAdminTable(list) {
                                        <button type="button" class="btn-voice-play" style="margin-top:4px; padding:3px 7px; font-size:10.5px; background:#ea580c;" onclick="remindUnresponsiveWorker('${escapeHTML(c.complaint_number)}')">🔔 Remind Worker</button>`
                                     : (status === 'assigned' ? `<div style="font-size:10.5px; color:#d97706; font-weight:700; margin-top:2px;">⏳ Awaiting Worker Response</div>` : '')
                            }`
-                        : '<span style="color:#ea580c; font-weight:700; font-size:12px;">Unassigned ⚠️</span>'
+                        : (() => {
+                            const esc = getAdminActionEscalation(c);
+                            return `<span style="color:#ea580c; font-weight:700; font-size:12px;">Unassigned ⚠️</span>
+                                    <div style="font-size:10.5px; margin-top:3px; font-weight:700; color:${esc.stage >= 2 ? '#991b1b' : esc.stage === 1 ? '#b45309' : '#64748b'};">${esc.label}</div>`;
+                          })()
                     }
                 </td>
                 <td>
@@ -2126,6 +2155,12 @@ async function executeWorkerAssignment() {
         btn.disabled = true;
     }
 
+    const assignedByLabel = currentUser?.role === "adhyaksh"
+        ? "Nagar Adhyaksh"
+        : currentUser?.role === "chief"
+            ? "Chief Department Officer"
+            : "Municipal Admin";
+
     try {
         const res = await fetch(`${API}/admin/complaints/${encodeURIComponent(compNum)}/assign`, {
             method: "PATCH",
@@ -2135,7 +2170,8 @@ async function executeWorkerAssignment() {
                 worker_phone: workerPhone,
                 domain: domain,
                 note: note,
-                sla_hours: customSlaHours
+                sla_hours: customSlaHours,
+                assigned_by: assignedByLabel
             })
         });
 
@@ -2213,8 +2249,10 @@ async function executeWorkerAssignment() {
         btn.disabled = false;
     }
 
-    showToast(`Approved! Complaint ${compNum} assigned to ${workerName}. Worker notified! 🔔`, "success");
-    loadAdminDashboard();
+    showToast(`Assigned by ${assignedByLabel}! Complaint ${compNum} assigned to ${workerName}. Worker notified! 🔔`, "success");
+    if (currentUser?.role === "chief") loadChiefDashboard();
+    else if (currentUser?.role === "adhyaksh") loadAdhyakshDashboard();
+    else loadAdminDashboard();
     fetchNotifications();
 }
 
@@ -2705,7 +2743,11 @@ function renderChiefTable(complaints) {
                            ${resp.isUnresponsive
                                 ? `<div style="margin-top:3px;"><span class="escalation-tag">🚨 No Response (${resp.elapsedHours}h)</span></div>`
                                 : (c.worker_acknowledged_at ? `<div style="font-size:11px; color:#15803d; font-weight:700;">✅ Responded</div>` : '')}`
-                        : '<span style="color:#ea580c; font-weight:700; font-size:12px;">Unassigned ⚠️</span>'}
+                        : (() => {
+                            const esc = getAdminActionEscalation(c);
+                            return `<span style="color:#ea580c; font-weight:700; font-size:12px;">Unassigned ⚠️</span>
+                                    <div style="font-size:10.5px; margin-top:2px; font-weight:700; color:${esc.stage >= 2 ? '#991b1b' : esc.stage === 1 ? '#b45309' : '#64748b'};">${esc.label}</div>`;
+                          })()}
                 </td>
                 <td>
                     <span class="status-badge status-${status}">${escapeHTML(status.replace("_", " "))}</span>
@@ -2713,6 +2755,11 @@ function renderChiefTable(complaints) {
                 </td>
                 <td>
                     <div style="display:flex; flex-direction:column; gap:5px;">
+                        ${!c.assigned_worker_name && status !== "resolved" ? `
+                            <button type="button" class="btn-action" style="background:#059669; color:#fff; font-size:11px; justify-content:center;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
+                                👷 Assign Supervisor
+                            </button>
+                        ` : ''}
                         ${status !== "resolved" ? `
                             <button type="button" class="btn-action" style="background:#7c3aed; color:#fff; font-size:11px; justify-content:center;" onclick="chiefEscalateComplaint('${escapeHTML(c.complaint_number)}')">
                                 ⚡ Escalate 24h
@@ -2935,7 +2982,11 @@ function renderAdhyakshTable(complaints) {
                     ${c.assigned_worker_name
                         ? `<strong style="color:#059669; font-size:12.5px;">${escapeHTML(c.assigned_worker_name)}</strong>
                            ${resp.isUnresponsive ? `<div style="margin-top:2px;"><span class="escalation-tag">🚨 No Response (${resp.elapsedHours}h)</span></div>` : ''}`
-                        : '<span style="color:#ea580c; font-weight:700; font-size:11.5px;">Unassigned ⚠️</span>'}
+                        : (() => {
+                            const esc = getAdminActionEscalation(c);
+                            return `<span style="color:#ea580c; font-weight:700; font-size:11.5px;">Unassigned ⚠️</span>
+                                    <div style="font-size:10.5px; margin-top:2px; font-weight:700; color:${esc.stage >= 2 ? '#991b1b' : esc.stage === 1 ? '#b45309' : '#64748b'};">${esc.label}</div>`;
+                          })()}
                 </td>
                 <td>
                     <span class="status-badge status-${status}">${escapeHTML(status.replace("_", " "))}</span>
@@ -2943,6 +2994,11 @@ function renderAdhyakshTable(complaints) {
                 </td>
                 <td>
                     <div style="display:flex; flex-direction:column; gap:5px;">
+                        ${!c.assigned_worker_name && status !== "resolved" ? `
+                            <button type="button" class="btn-action" style="background:#059669; color:#fff; font-size:11px; justify-content:center;" onclick="openAssignWorkerModal('${escapeHTML(c.complaint_number)}')">
+                                👷 Assign Supervisor
+                            </button>
+                        ` : ''}
                         ${status !== "resolved" ? `
                             <button type="button" class="btn-action" style="background:#b45309; color:#fff; font-size:11px; justify-content:center;" onclick="adhyakshIssueOrder('${escapeHTML(c.complaint_number)}')">
                                 📜 Issue Order

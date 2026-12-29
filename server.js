@@ -1220,8 +1220,76 @@ app.get("/api/complaints/:complaintNumber", (req, res) => {
 // =========================================
 
 // Get All Complaints for Admin with Stats & Filters
+// Auto-escalation when Admin does not assign a supervisor:
+// Urgent -> 2h (Chief Dept) / 4h (Nagar Adhyaksh)
+// Normal & High -> 1 Day / 24h (Chief Dept) / 2 Days / 48h (Nagar Adhyaksh)
+function runAdminUnassignedEscalations() {
+    memoryStore.complaints.forEach(c => {
+        if (c.status === "submitted" && !c.assigned_worker_name && c.created_at) {
+            const elapsedHrs = (Date.now() - Date.parse(c.created_at)) / 3600000;
+            const isUrgent = c.priority === "urgent";
+            const chiefHrs = isUrgent ? 2 : 24;
+            const adhyakshHrs = isUrgent ? 4 : 48;
+            const chiefLabel = isUrgent ? "2h" : "1 Day";
+            const adhyakshLabel = isUrgent ? "4h" : "2 Days";
+
+            if (elapsedHrs >= chiefHrs && !c.chief_auto_notified_at) {
+                c.chief_auto_notified_at = new Date().toISOString();
+                c.history = c.history || [];
+                c.history.push({
+                    status: c.status,
+                    changed_by: "Chief Department (Auto-Escalation)",
+                    comment: `🏛️ AUTO-MESSAGE (${chiefLabel} passed): Admin has not assigned a supervisor for ${c.complaint_number}. Chief Department issued a warning.`,
+                    time: c.chief_auto_notified_at
+                });
+                createNotification({
+                    target_role: "admin",
+                    title: `🏛️ Chief Dept Auto-Warning (${chiefLabel}): ${c.complaint_number}`,
+                    message: `Admin has NOT assigned a supervisor for ${c.complaint_number} (${c.category}, ${c.city}) within ${chiefLabel}. Please assign immediately!`,
+                    type: "chief_auto_warning",
+                    complaint_number: c.complaint_number
+                });
+                createNotification({
+                    target_role: "chief",
+                    title: `⚠️ Admin Inactive (${chiefLabel}): ${c.complaint_number}`,
+                    message: `Complaint ${c.complaint_number} is still unassigned after ${chiefLabel}. Auto-warning sent to Admin.`,
+                    type: "chief_auto_warning",
+                    complaint_number: c.complaint_number
+                });
+            }
+
+            if (elapsedHrs >= adhyakshHrs && !c.adhyaksh_auto_notified_at) {
+                c.adhyaksh_auto_notified_at = new Date().toISOString();
+                c.history = c.history || [];
+                c.history.push({
+                    status: c.status,
+                    changed_by: "Nagar Adhyaksh (Auto-Escalation)",
+                    comment: `🎖️ AUTO-MESSAGE (${adhyakshLabel} passed): Admin still did not assign a supervisor for ${c.complaint_number}. Chief Dept or Nagar Adhyaksh may now assign directly.`,
+                    time: c.adhyaksh_auto_notified_at
+                });
+                createNotification({
+                    target_role: "admin",
+                    title: `🎖️ Nagar Adhyaksh Auto-Warning (${adhyakshLabel}): ${c.complaint_number}`,
+                    message: `URGENT: Complaint ${c.complaint_number} has been unassigned for over ${adhyakshLabel}. Escalated to Nagar Adhyaksh!`,
+                    type: "adhyaksh_auto_warning",
+                    complaint_number: c.complaint_number
+                });
+                createNotification({
+                    target_role: "adhyaksh",
+                    title: `🚨 Admin Inactive (${adhyakshLabel}): ${c.complaint_number}`,
+                    message: `Complaint ${c.complaint_number} is unassigned for ${adhyakshLabel}+. You or Chief Department can now assign a supervisor directly.`,
+                    type: "adhyaksh_auto_warning",
+                    complaint_number: c.complaint_number
+                });
+            }
+        }
+    });
+}
+
 app.get("/api/admin/complaints", (req, res) => {
     const { city, status, category, search } = req.query;
+
+    runAdminUnassignedEscalations();
 
     // Auto-check worker non-response escalation based on urgency
     memoryStore.complaints.forEach(c => {
@@ -1284,7 +1352,8 @@ app.get("/api/admin/complaints", (req, res) => {
 // ADMIN APPROVE & ASSIGN WORKER ACCORDING TO DOMAIN -> NOTIFIES WORKER
 app.patch("/api/admin/complaints/:complaintNumber/assign", (req, res) => {
     const compNum = req.params.complaintNumber;
-    const { worker_name, worker_phone, domain, note, sla_hours } = req.body;
+    const { worker_name, worker_phone, domain, note, sla_hours, assigned_by } = req.body;
+    const actor = assigned_by || "Municipal Admin";
 
     const complaint = memoryStore.complaints.find(c => c.complaint_number === compNum);
 
@@ -1296,6 +1365,7 @@ app.patch("/api/admin/complaints/:complaintNumber/assign", (req, res) => {
     complaint.status = "assigned";
     complaint.assigned_worker_name = worker_name || "Field Officer";
     complaint.assigned_worker_phone = worker_phone || null;
+    complaint.assigned_by = actor;
     complaint.assigned_at = new Date().toISOString();
     complaint.worker_acknowledged_at = null;
     complaint.escalated_to_admin = false;
@@ -1304,13 +1374,13 @@ app.patch("/api/admin/complaints/:complaintNumber/assign", (req, res) => {
         complaint.sla_hours = hrs;
         complaint.sla_deadline = new Date(Date.now() + hrs * 3600000).toISOString();
     }
-    complaint.admin_notes = note || `Approved by Nagar Palika Admin. Assigned to ${complaint.assigned_worker_name} (${domain || complaint.ai_domain}).`;
+    complaint.admin_notes = note || `Assigned by ${actor} to ${complaint.assigned_worker_name} (${domain || complaint.ai_domain}).`;
     complaint.updated_at = new Date().toISOString();
 
     complaint.history.push({
         status: "assigned",
-        changed_by: "Municipal Admin",
-        comment: `Approved & Assigned to ${complaint.assigned_worker_name} (${complaint.assigned_worker_phone || 'Crew'}). Directive: ${note || 'Perform on-site resolution'}`,
+        changed_by: actor,
+        comment: `Approved & Assigned by ${actor} to ${complaint.assigned_worker_name} (${complaint.assigned_worker_phone || 'Crew'}). Directive: ${note || 'Perform on-site resolution'}`,
         time: new Date().toISOString()
     });
 
@@ -1319,7 +1389,7 @@ app.patch("/api/admin/complaints/:complaintNumber/assign", (req, res) => {
         target_role: "worker",
         target_phone: worker_phone,
         title: `👷 New Job Assigned: ${complaint.category}`,
-        message: `Admin assigned you complaint ${compNum} in ${complaint.city} at ${complaint.address}. Priority: ${complaint.priority.toUpperCase()}. Please start work on-site.`,
+        message: `${actor} assigned you complaint ${compNum} in ${complaint.city} at ${complaint.address}. Priority: ${complaint.priority.toUpperCase()}. Please start work on-site.`,
         type: "task_assigned",
         complaint_number: compNum
     });
@@ -1673,6 +1743,7 @@ app.post("/api/complaints/:complaintNumber/feedback", (req, res) => {
 // =========================================
 
 app.get("/api/chief/overview", (req, res) => {
+    runAdminUnassignedEscalations();
     const { department, city, status } = req.query;
     let list = [...memoryStore.complaints];
 
@@ -1747,6 +1818,7 @@ app.post("/api/chief/complaints/:complaintNumber/escalate", (req, res) => {
 // =========================================
 
 app.get("/api/adhyaksh/overview", (req, res) => {
+    runAdminUnassignedEscalations();
     const { city } = req.query;
     let list = [...memoryStore.complaints];
 
