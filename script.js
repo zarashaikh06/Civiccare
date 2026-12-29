@@ -3006,6 +3006,60 @@ async function analyzeBulkImageVisually(file, previewUrl, model) {
     }
 }
 
+async function computeFileSHA256(file) {
+    try {
+        const buffer = await file.arrayBuffer();
+        const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+    } catch {
+        // Fallback fingerprint if Web Crypto unavailable
+        return `${file.size}_${file.lastModified}_${file.type}`;
+    }
+}
+
+async function computeVisualDHash(previewUrl) {
+    try {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = previewUrl;
+        });
+        const w = 9, h = 8;
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        let bits = "";
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w - 1; x++) {
+                const i1 = (y * w + x) * 4;
+                const i2 = (y * w + x + 1) * 4;
+                const g1 = 0.299 * data[i1] + 0.587 * data[i1 + 1] + 0.114 * data[i1 + 2];
+                const g2 = 0.299 * data[i2] + 0.587 * data[i2 + 1] + 0.114 * data[i2 + 2];
+                bits += g1 > g2 ? "1" : "0";
+            }
+        }
+        return bits;
+    } catch {
+        return null;
+    }
+}
+
+function visualHashDistance(h1, h2) {
+    if (!h1 || !h2 || h1.length !== h2.length) return 999;
+    let dist = 0;
+    for (let i = 0; i < h1.length; i++) {
+        if (h1[i] !== h2[i]) dist++;
+    }
+    return dist;
+}
+
 async function handleChiefBulkFolderSelected(fileList) {
     const files = Array.from(fileList || []).filter(f => f.type && f.type.startsWith("image/")).slice(0, 50);
     if (files.length === 0) {
@@ -3017,15 +3071,43 @@ async function handleChiefBulkFolderSelected(fileList) {
     const grid = document.getElementById("chiefBulkPreviewGrid");
     if (statusBar) {
         statusBar.classList.remove("hidden");
-        statusBar.innerHTML = `🤖 Loading Visual AI Model (MobileNet) & scanning <strong>${files.length}</strong> image(s)... Please wait a few seconds.`;
+        statusBar.innerHTML = `🤖 Loading Visual AI Model (MobileNet) & visually comparing <strong>${files.length}</strong> image(s)...`;
     }
     if (grid) grid.classList.add("hidden");
 
     const model = await getCivicVisionModel();
+    const seenVisualHashes = []; // { sha, dhash, label }
     const results = [];
     for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const previewUrl = URL.createObjectURL(file);
+        const sha = await computeFileSHA256(file);
+        const dhash = await computeVisualDHash(previewUrl);
+
+        // Compare BOTH exact image bytes AND visual pixel similarity (dHash) — ZERO filename checking!
+        const dupMatch = seenVisualHashes.find(entry =>
+            entry.sha === sha || (dhash && entry.dhash && visualHashDistance(entry.dhash, dhash) <= 5)
+        );
+
+        if (dupMatch) {
+            results.push({
+                id: i,
+                file,
+                filename: file.name,
+                relPath: file.webkitRelativePath || file.name,
+                previewUrl,
+                rejected: true,
+                isDuplicate: true,
+                reason: `Visually duplicate photo (matches image #${dupMatch.index + 1})`,
+                category: "Duplicate",
+                ai_domain: "Removed (Duplicate)",
+                priority: "normal",
+                ai_confidence: 100
+            });
+            continue;
+        }
+        seenVisualHashes.push({ sha, dhash, index: i });
+
         const ai = await analyzeBulkImageVisually(file, previewUrl, model);
         results.push({
             id: i,
@@ -3036,7 +3118,7 @@ async function handleChiefBulkFolderSelected(fileList) {
             ...ai
         });
         if (statusBar) {
-            statusBar.innerHTML = `🤖 Visual AI scanning image <strong>${i + 1}/${files.length}</strong>: ${escapeHTML(file.name)}...`;
+            statusBar.innerHTML = `🤖 Visual AI scanning image <strong>${i + 1}/${files.length}</strong>...`;
         }
     }
 
@@ -3077,14 +3159,15 @@ function renderChiefBulkPreview() {
     }
 
     const validItems = chiefBulkQueue.filter(x => !x.rejected);
-    const rejectedCount = chiefBulkQueue.length - validItems.length;
+    const dupCount = chiefBulkQueue.filter(x => x.isDuplicate).length;
+    const nonCivicCount = chiefBulkQueue.length - validItems.length - dupCount;
 
     const deptCounts = {};
     validItems.forEach(x => { deptCounts[x.ai_domain] = (deptCounts[x.ai_domain] || 0) + 1; });
     const deptText = Object.entries(deptCounts).map(([d, n]) => `${d.split(" ")[0]}: ${n}`).join(" • ");
 
     statusBar.classList.remove("hidden");
-    statusBar.innerHTML = `🤖 AI Scanned <strong>${chiefBulkQueue.length}</strong> image(s): <strong>${validItems.length} valid civic complaint(s)</strong>${rejectedCount > 0 ? `, <span style="color:#dc2626;">${rejectedCount} non-civic skipped</span>` : ""}. ${deptText ? `<br><span style="font-weight:600;">Auto-routing to Admin Departments ➜ ${escapeHTML(deptText)}</span>` : ""}`;
+    statusBar.innerHTML = `🤖 AI Scanned <strong>${chiefBulkQueue.length}</strong> image(s): <strong>${validItems.length} valid civic complaint(s)</strong>${dupCount > 0 ? `, <span style="color:#b45309;">${dupCount} duplicate(s) removed</span>` : ""}${nonCivicCount > 0 ? `, <span style="color:#dc2626;">${nonCivicCount} non-civic skipped</span>` : ""}. ${deptText ? `<br><span style="font-weight:600;">Auto-routing to Admin Departments ➜ ${escapeHTML(deptText)}</span>` : ""}`;
 
     grid.classList.remove("hidden");
     clearBtn?.classList.remove("hidden");
